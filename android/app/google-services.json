@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "767011919256",
+    "project_id": "buns-n-roses",
+    "storage_bucket": "buns-n-roses.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:767011919256:android:e591ac8ff1e8ab861ec7ed",
+        "android_client_info": {
+          "package_name": "com.divine.bunsnroses"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "767011919256-sd0c36qorl3dnc2c4mu1injlhlm0prck.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.divine.bunsnroses",
+            "certificate_hash": "813924b10d0d801dc81042366bf0b4ab54241228"
+          }
+        },
+        {
+          "client_id": "767011919256-nsdpualiaua6p78bpmgmlvgvllgg6shv.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDgZE4SDWVQrVPpfKJlp22x2-kKytbZ1cc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "767011919256-nsdpualiaua6p78bpmgmlvgvllgg6shv.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "767011919256-564s0ogbgo3igqm4v1v37kddvvsmbrgh.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.divine.bunsnroses"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

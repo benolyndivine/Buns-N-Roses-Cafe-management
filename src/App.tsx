@@ -1,0 +1,273 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Laptop, Utensils } from 'lucide-react';
+import { LiquidGlassNav } from './components/LiquidGlassNav';
+import { CashChangeModal } from './components/CashChangeModal';
+import { DaySummaryModal } from './components/DaySummaryModal';
+import { HudBar } from './components/HudBar';
+import { LaptopPOS } from './components/LaptopPOS';
+import { LevelUpModal } from './components/LevelUpModal';
+import { PayrollModal } from './components/PayrollModal';
+import { PineLabsModal } from './components/PineLabsModal';
+import { PrintSlipModal } from './components/PrintSlipModal';
+import { SettingsModal } from './components/SettingsModal';
+import { TitleScreen } from './components/TitleScreen';
+import { VirtualJoystick } from './components/VirtualJoystick';
+import { CafeRenderer3D } from './game/renderer3d';
+import { gameSim } from './game/simulation';
+import { ActivePaymentFlow, ActivePrintSlip, GameSnapshot, LaptopTab } from './game/types';
+
+export function App() {
+  const webglCanvasRef = useRef<HTMLCanvasElement>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
+  const rendererRef = useRef<CafeRenderer3D | null>(null);
+  const [snap, setSnap] = useState<GameSnapshot>(() => gameSim.getSnapshot());
+  const [laptopOpen, setLaptopOpen] = useState(false);
+  const [laptopTab, setLaptopTab] = useState<LaptopTab>('orders');
+  const [printSlip, setPrintSlip] = useState<ActivePrintSlip | null>(null);
+  const [paymentFlow, setPaymentFlow] = useState<ActivePaymentFlow | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [cameraMode, setCameraMode] = useState<'overview' | 'follow'>('follow');
+
+  // Subscribe to simulation state snapshots
+  useEffect(() => {
+    const unsub = gameSim.subscribe(() => {
+      setSnap(gameSim.getSnapshot());
+    });
+    return unsub;
+  }, []);
+
+  // Main Three.js 3D animation loop
+  useEffect(() => {
+    const canvas = webglCanvasRef.current;
+    const overlay = overlayCanvasRef.current;
+    if (!canvas || !overlay) return;
+
+    const r3d = new CafeRenderer3D(canvas);
+    rendererRef.current = r3d;
+
+    const resize = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      r3d.resize(w, h);
+      overlay.width = Math.floor(w * dpr);
+      overlay.height = Math.floor(h * dpr);
+      overlay.style.width = `${w}px`;
+      overlay.style.height = `${h}px`;
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    let rafId = 0;
+    let last = performance.now();
+
+    const loop = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      gameSim.update(dt);
+
+      const ctx = overlay.getContext('2d');
+      if (ctx) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      r3d.render(gameSim, overlay, window.innerWidth, window.innerHeight);
+
+      rafId = requestAnimationFrame(loop);
+    };
+    rafId = requestAnimationFrame(loop);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', resize);
+      r3d.dispose();
+      rendererRef.current = null;
+    };
+  }, []);
+
+  const toggleCameraMode = () => {
+    const next = cameraMode === 'overview' ? 'follow' : 'overview';
+    setCameraMode(next);
+    if (rendererRef.current) rendererRef.current.cameraMode = next;
+  };
+
+  // Keyboard support for desktop testing
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      gameSim.keys[e.code] = true;
+      if (e.code === 'KeyE' || e.code === 'Space') {
+        const res = gameSim.triggerInteract();
+        if (res === 'open_laptop') {
+          setLaptopTab('orders');
+          setLaptopOpen(true);
+        }
+      }
+      if (e.code === 'KeyC') {
+        toggleCameraMode();
+      }
+      if (e.code === 'Escape') {
+        setLaptopOpen(false);
+        setPrintSlip(null);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      gameSim.keys[e.code] = false;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [cameraMode]);
+
+  const openLaptop = (tab: LaptopTab = 'orders') => {
+    setLaptopTab(tab);
+    setLaptopOpen(true);
+  };
+
+  const handleActionClick = () => {
+    const res = gameSim.triggerInteract();
+    if (res === 'open_laptop') {
+      openLaptop(
+        snap.waitingCounterCustomers.length > 0
+          ? 'orders'
+          : snap.pendingPayCustomers.length > 0
+          ? 'pending'
+          : 'orders'
+      );
+    }
+  };
+
+  const cashierAlertCount = snap.waitingCounterCustomers.length + snap.pendingPayCustomers.length;
+
+  return (
+    <div className="app-root">
+      <canvas ref={webglCanvasRef} className="game-canvas" />
+      <canvas
+        ref={overlayCanvasRef}
+        className="game-canvas"
+        style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 4 }}
+      />
+
+      {!snap.started && (
+        <TitleScreen
+          hasSavedGame={gameSim.hasSavedGame}
+          onNewGame={() => gameSim.startNewGame()}
+          onContinue={() => gameSim.continueGame()}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+      )}
+
+      {snap.started && (
+        <>
+          <HudBar
+            snap={snap}
+            cameraMode={cameraMode}
+            onSwitchFloor={(fl) => gameSim.switchFloor(fl)}
+            onTogglePause={() => gameSim.togglePause()}
+            onToggleSpeed={() => gameSim.toggleSpeed()}
+            onToggleSound={() => gameSim.toggleSound()}
+            onCycleLighting={() => gameSim.cycleLightingMode()}
+            onToggleCamera={toggleCameraMode}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onEndDay={() => gameSim.endDayEarly()}
+          />
+
+          <VirtualJoystick onMove={(dx, dy) => gameSim.setJoystick(dx, dy)} />
+
+          {/* Contextual Floating Action Pill right above Bottom Navbar */}
+          {snap.interaction.kind !== 'none' && (
+            <button className="context-action-float" onClick={handleActionClick}>
+              {snap.interaction.kind === 'cashier' ? <Laptop size={16} /> : <Utensils size={16} />}
+              {snap.interaction.label}
+            </button>
+          )}
+
+          {/* iPhone-style Liquid Glass Bottom Navigation Bar (tap or hold & drag!) */}
+          <LiquidGlassNav
+            activeTab={laptopOpen ? laptopTab : null}
+            orderCount={snap.waitingCounterCustomers.length}
+            billCount={snap.pendingPayCustomers.length}
+            onSelect={(t) => openLaptop(t)}
+          />
+        </>
+      )}
+
+      {/* Counter Laptop POS Modal */}
+      {laptopOpen && (
+        <LaptopPOS
+          sim={gameSim}
+          snap={snap}
+          initialTab={laptopTab}
+          onClose={() => setLaptopOpen(false)}
+          onPrintSlip={(slip) => setPrintSlip(slip)}
+          onStartPayment={(flow) => setPaymentFlow(flow)}
+        />
+      )}
+
+      {/* Thermal Printer KOT / Bill Slip */}
+      {printSlip && <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />}
+
+      {/* PineLabs UPI QR / Card PIN Terminal */}
+      {paymentFlow && (paymentFlow.method === 'upi' || paymentFlow.method === 'card') && (
+        <PineLabsModal
+          method={paymentFlow.method}
+          amount={paymentFlow.order.total}
+          customerName={paymentFlow.order.customerName}
+          tableNumber={paymentFlow.tableNumber}
+          onCancel={() => setPaymentFlow(null)}
+          onSuccess={() => {
+            gameSim.completePayment(paymentFlow.order.id, paymentFlow.method, false);
+            paymentFlow.onComplete?.();
+            setPaymentFlow(null);
+          }}
+        />
+      )}
+
+      {/* Interactive INR Cash Drawer & Change Calculator */}
+      {paymentFlow && paymentFlow.method === 'cash' && (
+        <CashChangeModal
+          amount={paymentFlow.order.total}
+          customerName={paymentFlow.order.customerName}
+          tableNumber={paymentFlow.tableNumber}
+          onCancel={() => setPaymentFlow(null)}
+          onSuccess={(bonus) => {
+            gameSim.completePayment(paymentFlow.order.id, 'cash', bonus);
+            paymentFlow.onComplete?.();
+            setPaymentFlow(null);
+          }}
+        />
+      )}
+
+      {/* Settings, Audio/Music & Firebase Google Cloud Save Modal */}
+      {settingsOpen && (
+        <SettingsModal
+          sim={gameSim}
+          snap={snap}
+          cameraMode={cameraMode}
+          onToggleCamera={toggleCameraMode}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {/* Level Up Reward Modal! */}
+      {snap.pendingLevelUp && (
+        <LevelUpModal levelUp={snap.pendingLevelUp} onClaim={() => gameSim.dismissLevelUp()} />
+      )}
+
+      {/* Monthly 3rd-Day Payroll Sheet */}
+      {snap.pendingPayroll && !snap.pendingLevelUp && (
+        <PayrollModal payroll={snap.pendingPayroll} onConfirm={() => gameSim.dismissPayroll()} />
+      )}
+
+      {/* End of Day Report */}
+      {snap.dayEndedSummary && !snap.pendingPayroll && !snap.pendingLevelUp && (
+        <DaySummaryModal summary={snap.dayEndedSummary} onNextDay={() => gameSim.startNextDay()} />
+      )}
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Buns N Roses</string>
+    <string name="title_activity_main">Buns N Roses</string>
+    <string name="package_name">com.divine.bunsnroses</string>
+    <string name="custom_url_scheme">com.divine.bunsnroses</string>
+    <string name="game_services_project_id" translatable="false">767011919256</string>
+</resources>

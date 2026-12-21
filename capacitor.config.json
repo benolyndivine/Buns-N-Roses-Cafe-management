@@ -1,0 +1,12 @@
+{
+  "appId": "com.divine.bunsnroses",
+  "appName": "Buns N Roses",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#120c10"
+  }
+}
