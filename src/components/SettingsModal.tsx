@@ -20,6 +20,7 @@ import {
   loadGameFromCloud,
   saveGameToCloud,
   signInWithGoogle,
+  signInWithGoogleRedirect,
   signOutGoogle,
   subscribeAuth,
 } from '../firebase/firebaseService';
@@ -59,6 +60,7 @@ export const SettingsModal: React.FC<Props> = ({
   const [user, setUser] = useState<CloudUser | null>(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [showRedirectHint, setShowRedirectHint] = useState(false);
   const [cloudMsg, setCloudMsg] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
 
   const [pgUser, setPgUser] = useState<PlayGamesUser | null>(null);
@@ -162,21 +164,41 @@ export const SettingsModal: React.FC<Props> = ({
 
   const handleGoogleSignIn = async () => {
     setBusy(true);
+    setShowRedirectHint(false);
     setCloudMsg(null);
-    const res = await signInWithGoogle();
-    if (res.ok && res.user) {
-      setUser(res.user);
-      const syncRes = await sim.syncWithCloudOnLogin(res.user.uid, true);
+    try {
+      const res = await signInWithGoogle();
+      if (res.ok && res.user) {
+        setUser(res.user);
+        const syncRes = await sim.syncWithCloudOnLogin(res.user.uid, true);
+        sound.upiSuccess();
+        setCloudMsg({
+          text: syncRes.message || `Signed in as ${res.user.displayName}!`,
+          tone: syncRes.ok ? 'ok' : 'err',
+        });
+      } else {
+        sound.error();
+        if (res.suggestRedirect) setShowRedirectHint(true);
+        setCloudMsg({ text: res.error ?? 'Sign-in failed.', tone: 'err' });
+      }
+    } catch {
+      sound.error();
+      setShowRedirectHint(true);
+      setCloudMsg({ text: 'Google popup failed to respond. Try Redirect Sign-In below or use browser.', tone: 'err' });
+    } finally {
       setBusy(false);
-      sound.upiSuccess();
-      setCloudMsg({
-        text: syncRes.message || `Signed in as ${res.user.displayName}!`,
-        tone: syncRes.ok ? 'ok' : 'err',
-      });
-    } else {
+    }
+  };
+
+  const handleGoogleRedirect = async () => {
+    setBusy(true);
+    setCloudMsg({ text: 'Opening Google Sign-In...', tone: 'ok' });
+    try {
+      await signInWithGoogleRedirect();
+    } catch {
       setBusy(false);
       sound.error();
-      setCloudMsg({ text: res.error ?? 'Sign-in failed.', tone: 'err' });
+      setCloudMsg({ text: 'Redirect sign-in unavailable in this WebView.', tone: 'err' });
     }
   };
 
@@ -405,8 +427,18 @@ export const SettingsModal: React.FC<Props> = ({
                 }}
               >
                 <span style={{ fontWeight: 900, color: '#4285F4', fontSize: 15 }}>G</span>
-                {busy ? 'Connecting...' : 'Sign in with Google'}
+                {busy ? 'Opening Google Popup...' : 'Sign in with Google'}
               </button>
+              {showRedirectHint && (
+                <button
+                  className="btn-xs btn-sky"
+                  disabled={busy}
+                  onClick={handleGoogleRedirect}
+                  style={{ width: '100%', padding: '9px' }}
+                >
+                  Popup blocked? Try Redirect Sign-In
+                </button>
+              )}
             </>
           ) : (
             <>

@@ -1,10 +1,14 @@
 import { initializeApp } from 'firebase/app';
 import { getAnalytics, isSupported } from 'firebase/analytics';
 import {
+  browserLocalPersistence,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
+  setPersistence,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
@@ -27,6 +31,11 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Persist Google sign-in across restarts / WebView reloads
+setPersistence(auth, browserLocalPersistence).catch(() => {});
+// Resolve any pending redirect sign-in on startup (mobile / fallback)
+getRedirectResult(auth).catch(() => {});
 
 // Safely initialize analytics only when supported (prevents errors in headless/offline webviews)
 isSupported()
@@ -60,21 +69,44 @@ export function getCurrentUser(): CloudUser | null {
   return toCloudUser(auth.currentUser);
 }
 
-export async function signInWithGoogle(): Promise<{ ok: boolean; user?: CloudUser; error?: string }> {
+export async function signInWithGoogle(): Promise<{
+  ok: boolean;
+  user?: CloudUser;
+  error?: string;
+  suggestRedirect?: boolean;
+}> {
   try {
-    const res = await signInWithPopup(auth, googleProvider);
+    const popupPromise = signInWithPopup(auth, googleProvider);
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      window.setTimeout(
+        () => reject({ code: 'auth/popup-timeout' }),
+        25000
+      )
+    );
+    const res = await Promise.race([popupPromise, timeoutPromise]);
     return { ok: true, user: toCloudUser(res.user) ?? undefined };
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code ?? '';
     let msg = 'Google sign-in failed. Enable Google Auth in Firebase Console → Authentication.';
+    let suggestRedirect = false;
     if (code === 'auth/popup-closed-by-user') msg = 'Sign-in cancelled.';
-    else if (code === 'auth/configuration-not-found')
-      msg = 'Open Firebase Console → Build → Authentication → click "Get started" → Enable Google Sign-In → Save.';
+    else if (code === 'auth/popup-timeout') {
+      msg = 'Popup did not respond in Android WebView. Use Redirect Sign-In below (or Chrome).';
+      suggestRedirect = true;
+    } else if (code === 'auth/configuration-not-found')
+      msg = 'Open Firebase Console → Build → Authentication → Enable Google Sign-In → Save.';
     else if (code === 'auth/unauthorized-domain')
       msg = 'Add this domain to Firebase Console → Authentication → Settings → Authorized domains.';
-    else if (code === 'auth/popup-blocked') msg = 'Popup blocked by browser. Allow popups to sign in.';
-    return { ok: false, error: msg };
+    else if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+      msg = 'Popup blocked by WebView/browser. Tap Redirect Sign-In below.';
+      suggestRedirect = true;
+    }
+    return { ok: false, error: msg, suggestRedirect };
   }
+}
+
+export async function signInWithGoogleRedirect(): Promise<void> {
+  await signInWithRedirect(auth, googleProvider);
 }
 
 export async function signOutGoogle(): Promise<void> {

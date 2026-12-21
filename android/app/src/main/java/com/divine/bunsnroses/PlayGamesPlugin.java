@@ -6,6 +6,7 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.android.gms.common.api.ApiException;
 import com.google.android.gms.games.GamesSignInClient;
 import com.google.android.gms.games.PlayGames;
 import com.google.android.gms.games.PlayersClient;
@@ -19,6 +20,30 @@ import java.nio.charset.StandardCharsets;
 public class PlayGamesPlugin extends Plugin {
     private static final String SNAPSHOT_NAME = "buns_n_roses_save_v1";
 
+    private void resolveSignedInPlayer(Activity activity, PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("signedIn", true);
+        PlayersClient players = PlayGames.getPlayersClient(activity);
+        players.getCurrentPlayer().addOnCompleteListener(pt -> {
+            if (pt.isSuccessful() && pt.getResult() != null) {
+                ret.put("playerName", pt.getResult().getDisplayName());
+                ret.put("playerId", pt.getResult().getPlayerId());
+            }
+            call.resolve(ret);
+        });
+    }
+
+    private void attachErrorDetails(JSObject ret, Exception ex) {
+        if (ex == null) return;
+        if (ex instanceof ApiException) {
+            int code = ((ApiException) ex).getStatusCode();
+            ret.put("errorCode", code);
+            ret.put("errorMessage", ex.getMessage());
+        } else {
+            ret.put("errorMessage", ex.getMessage());
+        }
+    }
+
     @PluginMethod
     public void isSignedIn(PluginCall call) {
         Activity activity = getActivity();
@@ -28,19 +53,12 @@ public class PlayGamesPlugin extends Plugin {
         }
         GamesSignInClient signInClient = PlayGames.getGamesSignInClient(activity);
         signInClient.isAuthenticated().addOnCompleteListener(task -> {
-            boolean ok = task.isSuccessful() && task.getResult().isAuthenticated();
-            JSObject ret = new JSObject();
-            ret.put("signedIn", ok);
-            if (ok) {
-                PlayersClient players = PlayGames.getPlayersClient(activity);
-                players.getCurrentPlayer().addOnCompleteListener(pt -> {
-                    if (pt.isSuccessful() && pt.getResult() != null) {
-                        ret.put("playerName", pt.getResult().getDisplayName());
-                        ret.put("playerId", pt.getResult().getPlayerId());
-                    }
-                    call.resolve(ret);
-                });
+            if (task.isSuccessful() && task.getResult() != null && task.getResult().isAuthenticated()) {
+                resolveSignedInPlayer(activity, call);
             } else {
+                JSObject ret = new JSObject();
+                ret.put("signedIn", false);
+                attachErrorDetails(ret, task.getException());
                 call.resolve(ret);
             }
         });
@@ -54,22 +72,21 @@ public class PlayGamesPlugin extends Plugin {
             return;
         }
         GamesSignInClient signInClient = PlayGames.getGamesSignInClient(activity);
-        signInClient.signIn().addOnCompleteListener(task -> {
-            boolean ok = task.isSuccessful() && task.getResult().isAuthenticated();
-            JSObject ret = new JSObject();
-            ret.put("signedIn", ok);
-            if (ok) {
-                PlayersClient players = PlayGames.getPlayersClient(activity);
-                players.getCurrentPlayer().addOnCompleteListener(pt -> {
-                    if (pt.isSuccessful() && pt.getResult() != null) {
-                        ret.put("playerName", pt.getResult().getDisplayName());
-                        ret.put("playerId", pt.getResult().getPlayerId());
-                    }
-                    call.resolve(ret);
-                });
-            } else {
-                call.resolve(ret);
+        signInClient.isAuthenticated().addOnCompleteListener(authTask -> {
+            if (authTask.isSuccessful() && authTask.getResult() != null && authTask.getResult().isAuthenticated()) {
+                resolveSignedInPlayer(activity, call);
+                return;
             }
+            signInClient.signIn().addOnCompleteListener(task -> {
+                if (task.isSuccessful() && task.getResult() != null && task.getResult().isAuthenticated()) {
+                    resolveSignedInPlayer(activity, call);
+                } else {
+                    JSObject ret = new JSObject();
+                    ret.put("signedIn", false);
+                    attachErrorDetails(ret, task.getException());
+                    call.resolve(ret);
+                }
+            });
         });
     }
 
@@ -90,7 +107,9 @@ public class PlayGamesPlugin extends Plugin {
             SnapshotsClient.RESOLUTION_POLICY_MOST_RECENTLY_MODIFIED
         ).addOnCompleteListener(task -> {
             if (!task.isSuccessful() || task.getResult() == null || task.getResult().getData() == null) {
-                call.reject("Failed to open Google Play Games snapshot");
+                Exception ex = task.getException();
+                String codeInfo = ex instanceof ApiException ? " (code " + ((ApiException) ex).getStatusCode() + ")" : "";
+                call.reject("Failed to open Play Games snapshot" + codeInfo + (ex != null ? ": " + ex.getMessage() : ""));
                 return;
             }
             Snapshot snapshot = task.getResult().getData();
@@ -108,7 +127,8 @@ public class PlayGamesPlugin extends Plugin {
                         ret.put("ok", true);
                         call.resolve(ret);
                     } else {
-                        call.reject("Failed to commit snapshot to Google Play Games");
+                        Exception ex = commitTask.getException();
+                        call.reject("Failed to commit Play Games snapshot" + (ex != null ? ": " + ex.getMessage() : ""));
                     }
                 });
         });
@@ -129,7 +149,9 @@ public class PlayGamesPlugin extends Plugin {
             SnapshotsClient.RESOLUTION_POLICY_MOST_RECENTLY_MODIFIED
         ).addOnCompleteListener(task -> {
             if (!task.isSuccessful() || task.getResult() == null || task.getResult().getData() == null) {
-                call.reject("No Google Play Games save found yet");
+                Exception ex = task.getException();
+                String codeInfo = ex instanceof ApiException ? " (code " + ((ApiException) ex).getStatusCode() + ")" : "";
+                call.reject("No Play Games save found yet" + codeInfo);
                 return;
             }
             Snapshot snapshot = task.getResult().getData();
