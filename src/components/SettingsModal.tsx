@@ -427,7 +427,7 @@ export const SettingsModal: React.FC<Props> = ({
                 }}
               >
                 <span style={{ fontWeight: 900, color: '#4285F4', fontSize: 15 }}>G</span>
-                {busy ? 'Opening Google Popup...' : 'Sign in with Google'}
+                {busy ? 'Opening Google Sign-In...' : 'Sign in with Google'}
               </button>
               {showRedirectHint && (
                 <button
