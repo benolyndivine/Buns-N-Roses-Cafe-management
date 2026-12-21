@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Laptop, Utensils } from 'lucide-react';
+import { Laptop, Trophy, Utensils } from 'lucide-react';
 import { LiquidGlassNav } from './components/LiquidGlassNav';
+import { TasksModal } from './components/TasksModal';
 import { CashChangeModal } from './components/CashChangeModal';
 import { DaySummaryModal } from './components/DaySummaryModal';
 import { HudBar } from './components/HudBar';
 import { LaptopPOS } from './components/LaptopPOS';
 import { LevelUpModal } from './components/LevelUpModal';
+import { LoadingScreen } from './components/LoadingScreen';
 import { PayrollModal } from './components/PayrollModal';
 import { PineLabsModal } from './components/PineLabsModal';
 import { PrintSlipModal } from './components/PrintSlipModal';
@@ -14,6 +16,7 @@ import { TitleScreen } from './components/TitleScreen';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import { CafeRenderer3D } from './game/renderer3d';
 import { gameSim } from './game/simulation';
+import { loadSave } from './game/storage';
 import { ActivePaymentFlow, ActivePrintSlip, GameSnapshot, LaptopTab } from './game/types';
 
 export function App() {
@@ -26,7 +29,28 @@ export function App() {
   const [printSlip, setPrintSlip] = useState<ActivePrintSlip | null>(null);
   const [paymentFlow, setPaymentFlow] = useState<ActivePaymentFlow | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tasksOpen, setTasksOpen] = useState(false);
   const [cameraMode, setCameraMode] = useState<'overview' | 'follow'>('follow');
+  const [loading, setLoading] = useState(true);
+  const [savedPreview] = useState(() => loadSave());
+
+  // Always save exact last time, month & date when app closes/backgrounds on Android or web!
+  useEffect(() => {
+    const saveNow = () => {
+      if (gameSim.started) gameSim.saveGame();
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') saveNow();
+    };
+    window.addEventListener('beforeunload', saveNow);
+    window.addEventListener('pagehide', saveNow);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('beforeunload', saveNow);
+      window.removeEventListener('pagehide', saveNow);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
 
   // Subscribe to simulation state snapshots
   useEffect(() => {
@@ -151,7 +175,20 @@ export function App() {
         style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 4 }}
       />
 
-      {!snap.started && (
+      {loading && (
+        <LoadingScreen
+          savedPreview={savedPreview}
+          onFinished={() => {
+            setLoading(false);
+            if (savedPreview) {
+              // Automatically resume from the exact last saved Month, Day & Time!
+              gameSim.continueGame();
+            }
+          }}
+        />
+      )}
+
+      {!loading && !snap.started && (
         <TitleScreen
           hasSavedGame={gameSim.hasSavedGame}
           onNewGame={() => gameSim.startNewGame()}
@@ -176,6 +213,19 @@ export function App() {
           />
 
           <VirtualJoystick onMove={(dx, dy) => gameSim.setJoystick(dx, dy)} />
+
+          {/* Dedicated Floating Tasks Button on the game screen */}
+          <button
+            className={`tasks-float-btn ${snap.claimableTaskCount > 0 ? 'has-ready' : ''}`}
+            onClick={() => setTasksOpen(true)}
+            aria-label="Open Tasks"
+          >
+            <Trophy size={16} />
+            <span>Tasks</span>
+            {snap.claimableTaskCount > 0 && (
+              <span className="tasks-float-badge">{snap.claimableTaskCount}</span>
+            )}
+          </button>
 
           {/* Contextual Floating Action Pill right above Bottom Navbar */}
           {snap.interaction.kind !== 'none' && (
@@ -204,6 +254,15 @@ export function App() {
           onClose={() => setLaptopOpen(false)}
           onPrintSlip={(slip) => setPrintSlip(slip)}
           onStartPayment={(flow) => setPaymentFlow(flow)}
+        />
+      )}
+
+      {/* Dedicated Tasks & Rewards Screen */}
+      {tasksOpen && (
+        <TasksModal
+          sim={gameSim}
+          snap={snap}
+          onClose={() => setTasksOpen(false)}
         />
       )}
 

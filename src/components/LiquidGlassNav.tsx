@@ -16,6 +16,7 @@ interface Props {
   activeTab: LaptopTab | null;
   orderCount: number;
   billCount: number;
+  upgradeBadgeCount?: number;
   onSelect: (tab: LaptopTab) => void;
 }
 
@@ -23,6 +24,7 @@ export const LiquidGlassNav: React.FC<Props> = ({
   activeTab,
   orderCount,
   billCount,
+  upgradeBadgeCount = 0,
   onSelect,
 }) => {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -34,7 +36,7 @@ export const LiquidGlassNav: React.FC<Props> = ({
     { id: 'pending', label: 'Bills', color: '#a78bfa', badge: billCount, badgeTone: 'sky', icon: Receipt },
     { id: 'analytics', label: 'Profit', color: '#34d399', icon: BarChart3 },
     { id: 'staff', label: 'Staff', color: '#fbbf24', icon: Users },
-    { id: 'upgrades', label: 'Upgrade', color: '#fb7185', icon: Sparkles },
+    { id: 'upgrades', label: 'Upgrade', color: '#fb7185', badge: upgradeBadgeCount, badgeTone: 'rose', icon: Sparkles },
   ];
 
   const activeIdx = Math.max(

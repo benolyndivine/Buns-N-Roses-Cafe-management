@@ -630,6 +630,58 @@ body,
   50% { transform: translateX(-50%) scale(1.05); }
 }
 
+.tasks-float-btn {
+  position: fixed;
+  right: 12px;
+  top: max(152px, calc(env(safe-area-inset-top, 0px) + 148px));
+  z-index: 21;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(251, 191, 36, 0.72);
+  background: rgba(15, 23, 42, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+}
+
+.tasks-float-btn.has-ready {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.94), rgba(5, 150, 105, 0.94));
+  border-color: #fde047;
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(16, 185, 129, 0.45);
+  animation: taskPulse 1.6s ease-in-out infinite;
+}
+
+.tasks-float-badge {
+  position: absolute;
+  top: -6px;
+  right: -5px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #f43f5e;
+  border: 1.5px solid #fff;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@keyframes taskPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+
 /* iPhone iOS-26 Style Liquid Glass Bottom Navbar */
 .liquid-nav-shell {
   position: fixed;
@@ -1051,6 +1103,185 @@ body,
 .btn-rose { background: #f43f5e; color: #fff; }
 .btn-amber { background: #f59e0b; color: #451a03; }
 .btn-slate { background: #334155; color: #e2e8f0; }
+
+/* ============ DIVINE.IO ANIMATED LOADING SCREEN ============ */
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(circle at 50% 38%, #5c2230 0%, #2a0f18 52%, #11080c 100%);
+  transition: opacity 0.42s ease, transform 0.42s ease;
+}
+
+.loading-screen.fade-out {
+  opacity: 0;
+  transform: scale(1.04);
+  pointer-events: none;
+}
+
+.loading-sparkles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.loading-spark {
+  position: absolute;
+  border-radius: 50%;
+  background: #fde68a;
+  box-shadow: 0 0 12px #fbbf24;
+  opacity: 0.25;
+  animation: sparkTwinkle 2.4s infinite ease-in-out;
+}
+
+@keyframes sparkTwinkle {
+  0%, 100% { opacity: 0.15; transform: scale(0.7) translateY(0); }
+  50% { opacity: 0.9; transform: scale(1.25) translateY(-10px); }
+}
+
+.loading-center {
+  position: relative;
+  width: 100%;
+  max-width: 340px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.loading-studio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #f8fafc;
+  margin-bottom: 22px;
+  animation: fadeSlideDown 0.6s ease-out;
+}
+
+.studio-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background: #fbbf24;
+  box-shadow: 0 0 10px #fbbf24;
+}
+
+.studio-io {
+  color: #fb7185;
+}
+
+.loading-logo-wrap {
+  position: relative;
+  width: 146px;
+  height: 146px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+  animation: logoFloat 2.6s infinite ease-in-out;
+}
+
+.loading-logo-aura {
+  position: absolute;
+  inset: -12px;
+  border-radius: 44px;
+  background: radial-gradient(circle, rgba(251, 113, 133, 0.55), rgba(251, 191, 36, 0.2) 55%, transparent 72%);
+  filter: blur(14px);
+  animation: auraPulse 2s infinite ease-in-out;
+}
+
+@keyframes auraPulse {
+  0%, 100% { transform: scale(0.95); opacity: 0.7; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+
+@keyframes logoFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-9px); }
+}
+
+@keyframes fadeSlideDown {
+  from { opacity: 0; transform: translateY(-14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.loading-logo-img {
+  position: relative;
+  width: 142px;
+  height: 142px;
+  border-radius: 36px;
+  object-fit: cover;
+  border: 3px solid rgba(253, 224, 71, 0.72);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+}
+
+.loading-game-title {
+  font-family: var(--font-serif);
+  font-size: 46px;
+  line-height: 1;
+  margin: 0;
+  color: #fff1f2;
+  text-shadow: 0 0 24px rgba(244, 63, 94, 0.72);
+}
+
+.loading-game-sub {
+  margin: 6px 0 16px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #fde68a;
+  opacity: 0.9;
+}
+
+.loading-resume-pill {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.2);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #a7f3d0;
+  font-size: 11px;
+  font-weight: 700;
+  margin-bottom: 14px;
+}
+
+.loading-bar-track {
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.loading-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f43f5e, #fbbf24, #34d399);
+  transition: width 0.08s linear;
+}
+
+.loading-status {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #e2e8f0;
+  opacity: 0.85;
+  margin-top: 8px;
+}
 
 .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
 .scrollbar-thin::-webkit-scrollbar-thumb { background: #475569; border-radius: 99px; }

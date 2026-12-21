@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { GARDEN_LAMPS, GARDEN_PLANTS, getTableSeatOffsets, MAIN_ZONES, UPSTAIRS_ZONES, WORLD_H, WORLD_W } from './floorLayout';
+import { COFFEE_PICKUP_POINT, GARDEN_LAMPS, GARDEN_PLANTS, getTableSeatOffsets, JUICE_PICKUP_POINT, MAIN_ZONES, STAIRS_MAIN_POINT, STAIRS_UP_POINT, UPSTAIRS_ZONES, WORLD_H, WORLD_W } from './floorLayout';
 import { buildFoodModel3D } from './foodModels3d';
-import { CafeSimulation } from './simulation';
+import { CafeSimulation, PARKING_SLOTS } from './simulation';
 import { FloorId, HairStyle, MenuCategory, TableState } from './types';
 
 const S = 0.04; // World scale: 1040x740 -> 41.6 x 29.6 Three.js units
@@ -35,6 +35,9 @@ interface CharRig {
   traySignature: string;
   wasteMesh: THREE.Mesh;
   ring?: THREE.Mesh;
+  smokeProp?: THREE.Group;
+  smokeEmber?: THREE.Mesh;
+  smokePuffs?: THREE.Mesh[];
   lastX: number;
   lastZ: number;
   angle: number;
@@ -580,10 +583,23 @@ export class CafeRenderer3D {
   private gardenLampBulbs: THREE.MeshStandardMaterial[] = [];
   private gardenLampHalos: THREE.Mesh[] = [];
   private gardenLampLights: THREE.PointLight[] = [];
+  private burnerFlames: THREE.Mesh[] = [];
+  private stovePans: THREE.Mesh[] = [];
+  private steamPuffs: THREE.Mesh[] = [];
+  private ovenFlameMesh!: THREE.Mesh;
+  private washBubbles: THREE.Mesh[] = [];
+  private coffeeStreams: THREE.Mesh[] = [];
+  private coffeeSteams: THREE.Mesh[] = [];
+  private cocktailShaker!: THREE.Group;
+  private juiceBlender!: THREE.Group;
+  private juiceSwirl!: THREE.Mesh;
+  private mocktailBubbles: THREE.Mesh[] = [];
+  private smokingWisps: { mesh: THREE.Mesh; tableId: string; baseX: number; baseZ: number; phaseOffset: number }[] = [];
   private swayingPlants: THREE.Group[] = [];
   private tableRigs = new Map<string, TableRig>();
   private customerRigs = new Map<string, CharRig>();
   private companionRigs = new Map<string, CharRig>(); // ALL 2, 3, or 4 visible seated members!
+  private carRigs = new Map<string, THREE.Group>();
   private staffRigs = new Map<string, CharRig>();
   private ownerRig: CharRig;
   private floorBuilt: FloorId = 'main';
@@ -763,6 +779,61 @@ export class CafeRenderer3D {
     walkway.position.set(0, -0.02, -fh / 2 - 2.0);
     walkway.receiveShadow = true;
     this.mainGroup.add(walkway);
+
+    // ============ OUTER ASPHALT ROAD & 6-BAY CAR PARKING LOT ============
+    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 });
+    const parkingLot = new THREE.Mesh(new THREE.BoxGeometry(36, 0.12, 10.6), asphaltMat);
+    parkingLot.position.set(0, -0.22, -fh / 2 - 5.2);
+    parkingLot.receiveShadow = true;
+    this.mainGroup.add(parkingLot);
+
+    // Curb sidewalk strip between grass and parking bays
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.78 });
+    const roadLineMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const whiteLineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+    // Main horizontal street road where cars arrive & depart
+    const road = new THREE.Mesh(new THREE.BoxGeometry(72, 0.14, 4.4), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 }));
+    road.position.set(0, -0.2, -fh / 2 - 8.2);
+    road.receiveShadow = true;
+    this.mainGroup.add(road);
+
+    // Dashed yellow center lane lines along the road
+    for (let lx = -30; lx <= 30; lx += 4.2) {
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.04, 0.22), roadLineMat);
+      dash.position.set(lx, -0.12, -fh / 2 - 8.2);
+      this.mainGroup.add(dash);
+    }
+
+    // 6 white-striped outer Car Parking Bays (3 left, 3 right of entrance walkway!)
+    PARKING_SLOTS.forEach((slot) => {
+      const sp = to3D(slot.x, slot.y);
+      const bay = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.04, 4.0), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 }));
+      bay.position.set(sp.wx, -0.14, sp.wz);
+      bay.receiveShadow = true;
+      this.mainGroup.add(bay);
+      // Side bay stripes
+      for (const side of [-1.3, 1.3]) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 4.1), whiteLineMat);
+        stripe.position.set(sp.wx + side, -0.12, sp.wz);
+        this.mainGroup.add(stripe);
+      }
+      // Concrete wheel stop bumper
+      const stop = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.16, 0.24), curbMat);
+      stop.position.set(sp.wx, -0.06, sp.wz + 1.65);
+      this.mainGroup.add(stop);
+    });
+
+    // Blue Parking Signpost near right parking bay
+    const pPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.8, 8), curbMat);
+    pPole.position.set(6.2, 1.4, -fh / 2 - 1.5);
+    this.mainGroup.add(pPole);
+    const pSign = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 1.1, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0369a1, emissiveIntensity: 0.45 })
+    );
+    pSign.position.set(6.2, 2.75, -fh / 2 - 1.5);
+    this.mainGroup.add(pSign);
 
     // Back-wall fairy lights (clean & unobstructed)
     const bulbMat = new THREE.MeshStandardMaterial({
@@ -953,35 +1024,222 @@ export class CafeRenderer3D {
     scTop.position.set(sc.wx, 1.24, sc.wz);
     this.mainGroup.add(scTop);
 
-    // 3D Brick Pizza Oven inside Kitchen!
+    // ============ 1. DOUBLE-DOOR COMMERCIAL STAINLESS FRIDGE ============
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.72, roughness: 0.25 });
+    const darkMetal = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.55, roughness: 0.35 });
+    const fridge = new THREE.Group();
+    const fBody = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.35, 1.15), steelMat);
+    fBody.position.y = 1.18;
+    fBody.castShadow = true;
+    fridge.add(fBody);
+    // Seam line between twin doors + chrome handles
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.18, 0.04), darkMetal);
+    seam.position.set(0, 1.18, -0.59);
+    fridge.add(seam);
+    for (const hx of [-0.16, 0.16]) {
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.65, 8), darkMetal);
+      handle.position.set(hx, 1.32, -0.64);
+      fridge.add(handle);
+    }
+    // Subtle cool freezer LED strip on top
+    const led = new THREE.Mesh(
+      new THREE.BoxGeometry(1.2, 0.08, 0.06),
+      new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x38bdf8, emissiveIntensity: 1.3 })
+    );
+    led.position.set(0, 2.26, -0.58);
+    fridge.add(led);
+    fridge.position.set(krP.wx - 5.55, 0, krP.wz + 1.55);
+    this.mainGroup.add(fridge);
+
+    // ============ 2. 3D BRICK PIZZA OVEN WITH ANIMATED FIRE ============
     const oven = buildPizzaOven3D();
-    oven.position.set(krP.wx - 3.6, 0, krP.wz + 0.8);
+    oven.position.set(krP.wx - 3.65, 0, krP.wz + 1.45);
     this.mainGroup.add(oven);
+    // Live flickering flame cone inside oven mouth!
+    const flameMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf97316,
+      emissiveIntensity: 2.8,
+      roughness: 0.2,
+    });
+    this.ovenFlameMesh = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.56, 8), flameMat);
+    this.ovenFlameMesh.position.set(krP.wx - 3.65, 1.36, krP.wz + 0.57);
+    this.mainGroup.add(this.ovenFlameMesh);
 
-    // Dual Stainless Stove & sizzling pan inside Kitchen!
-    const stove = new THREE.Mesh(
-      new THREE.BoxGeometry(2.6, 1.0, 1.4),
-      new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.7, roughness: 0.3 })
+    // ============ 3. 4-BURNER COMMERCIAL GAS STOVE WITH LIVE FLAMES & STEAM ============
+    const stoveGroup = new THREE.Group();
+    const stoveBase = new THREE.Mesh(new THREE.BoxGeometry(2.85, 1.02, 1.48), steelMat);
+    stoveBase.position.y = 0.51;
+    stoveBase.castShadow = true;
+    stoveBase.receiveShadow = true;
+    stoveGroup.add(stoveBase);
+
+    // Stainless backsplash & 4 front control knobs
+    const backsplash = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.55, 0.14), steelMat);
+    backsplash.position.set(0, 1.28, 0.68);
+    stoveGroup.add(backsplash);
+    for (let k = 0; k < 4; k++) {
+      const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.09, 10), darkMetal);
+      knob.rotation.x = Math.PI / 2;
+      knob.position.set(-0.9 + k * 0.6, 0.84, -0.76);
+      stoveGroup.add(knob);
+    }
+
+    // 4 burners (2x2 grid) with animated flame rings, cookware & rising steam puffs!
+    const burnerOffsets: [number, number][] = [
+      [-0.72, -0.28],
+      [0.72, -0.28],
+      [-0.72, 0.3],
+      [0.72, 0.3],
+    ];
+    const burnerFlameMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.92,
+    });
+    const steamMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.58,
+    });
+    burnerOffsets.forEach(([bx, bz], i) => {
+      // Black cast-iron grate
+      const grate = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 12), darkMetal);
+      grate.position.set(bx, 1.04, bz);
+      stoveGroup.add(grate);
+
+      // Animated burner flame ring (glows bright blue-orange while cooking!)
+      const flameRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.24, 0.06, 8, 14),
+        i % 2 === 0 ? burnerFlameMat.clone() : new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.92 })
+      );
+      flameRing.rotation.x = Math.PI / 2;
+      flameRing.position.set(bx, 1.08, bz);
+      flameRing.visible = false;
+      stoveGroup.add(flameRing);
+      this.burnerFlames.push(flameRing);
+
+      // Varied cookware on each of the 4 burners: frying pans, soup pot, wok!
+      const isPot = i === 2 || i === 3;
+      const pan = new THREE.Mesh(
+        isPot
+          ? new THREE.CylinderGeometry(0.29, 0.27, 0.34, 14)
+          : new THREE.CylinderGeometry(0.31, 0.25, 0.12, 14),
+        new THREE.MeshStandardMaterial({
+          color: i === 0 ? 0x18181b : i === 1 ? 0x374151 : 0xe2e8f0,
+          metalness: 0.65,
+          roughness: 0.3,
+        })
+      );
+      pan.position.set(bx, isPot ? 1.24 : 1.14, bz);
+      pan.castShadow = true;
+      stoveGroup.add(pan);
+      this.stovePans.push(pan);
+
+      // Pan handle on frying pans
+      if (!isPot) {
+        const pHandle = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 0.07), darkMetal);
+        pHandle.position.set(bx + 0.36, 1.16, bz - 0.1);
+        pHandle.rotation.y = 0.2;
+        stoveGroup.add(pHandle);
+      }
+
+      // Rising animated steam puff above each burner
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), steamMat.clone());
+      puff.position.set(bx, 1.55, bz);
+      puff.visible = false;
+      stoveGroup.add(puff);
+      this.steamPuffs.push(puff);
+    });
+
+    stoveGroup.position.set(krP.wx - 0.55, 0, krP.wz + 1.55);
+    this.mainGroup.add(stoveGroup);
+
+    // ============ 4. STAINLESS DISH WASHING SINK STATION ============
+    const sinkGroup = new THREE.Group();
+    const sinkCabinet = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.98, 1.25), steelMat);
+    sinkCabinet.position.y = 0.49;
+    sinkCabinet.castShadow = true;
+    sinkGroup.add(sinkCabinet);
+
+    // Double sparkling blue water basins
+    const waterMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.35,
+      transparent: true,
+      opacity: 0.85,
+      roughness: 0.12,
+    });
+    for (const sx of [-0.46, 0.34]) {
+      const basin = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.08, 0.78), waterMat);
+      basin.position.set(sx, 0.97, 0);
+      sinkGroup.add(basin);
+    }
+    // Chrome gooseneck faucet
+    const faucetStem = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.55, 8), steelMat);
+    faucetStem.position.set(-0.06, 1.24, 0.44);
+    sinkGroup.add(faucetStem);
+    const faucetArc = new THREE.Mesh(
+      new THREE.TorusGeometry(0.18, 0.038, 8, 12, Math.PI),
+      steelMat
     );
-    stove.position.set(krP.wx + 0.3, 0.5, krP.wz + 1.0);
-    stove.castShadow = true;
-    this.mainGroup.add(stove);
+    faucetArc.position.set(-0.06, 1.5, 0.26);
+    faucetArc.rotation.y = Math.PI / 2;
+    sinkGroup.add(faucetArc);
 
-    const pan = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.45, 0.4, 0.14, 14),
-      new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.5, roughness: 0.4 })
-    );
-    pan.position.set(krP.wx - 0.3, 1.08, krP.wz + 1.0);
-    this.mainGroup.add(pan);
+    // Clean stacked white plates on drying side
+    for (let p = 0; p < 4; p++) {
+      const plate = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.2, 0.045, 14),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 })
+      );
+      plate.position.set(0.84, 1.01 + p * 0.055, -0.18);
+      sinkGroup.add(plate);
+    }
+    // Animated soap bubbles rising gently from sink!
+    const bubbleMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72 });
+    for (let b = 0; b < 3; b++) {
+      const bubble = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), bubbleMat);
+      bubble.position.set(-0.46 + b * 0.35, 1.15, -0.05 + b * 0.08);
+      sinkGroup.add(bubble);
+      this.washBubbles.push(bubble);
+    }
+    sinkGroup.position.set(krP.wx + 2.55, 0, krP.wz + 1.55);
+    this.mainGroup.add(sinkGroup);
 
-    // Prep & Mocktail/Coffee Bar inside right side of Kitchen!
-    const prep = new THREE.Mesh(
-      new THREE.BoxGeometry(2.4, 1.0, 1.3),
+    // ============ 5. SWEET ENDINGS GLASS PASTRY DISPLAY (ARUN'S STATION!) ============
+    const pastryGroup = new THREE.Group();
+    const pBase = new THREE.Mesh(
+      new THREE.BoxGeometry(1.75, 0.92, 1.18),
       new THREE.MeshStandardMaterial({ color: 0xfce7f3, roughness: 0.35 })
     );
-    prep.position.set(krP.wx + 3.4, 0.5, krP.wz + 1.0);
-    prep.castShadow = true;
-    this.mainGroup.add(prep);
+    pBase.position.y = 0.46;
+    pBase.castShadow = true;
+    pastryGroup.add(pBase);
+    const pGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(1.7, 0.65, 1.12),
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.28,
+        roughness: 0.08,
+      })
+    );
+    pGlass.position.y = 1.24;
+    pastryGroup.add(pGlass);
+    // Colorful mini cakes/tarts inside Arun's Sweet Endings case!
+    const cakeCols = [0xf43f5e, 0xfbbf24, 0x92400e, 0xa855f7];
+    cakeCols.forEach((col, i) => {
+      const cake = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.18, 0.18, 12),
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.4 })
+      );
+      cake.position.set(-0.54 + i * 0.36, 1.04, 0);
+      pastryGroup.add(cake);
+    });
+    pastryGroup.position.set(krP.wx + 5.05, 0, krP.wz + 1.55);
+    this.mainGroup.add(pastryGroup);
 
     // Green glowing pickup pad in front of Service Counter
     this.kitchenPassPad = new THREE.Mesh(
@@ -1038,14 +1296,14 @@ export class CafeRenderer3D {
       new THREE.BoxGeometry(1.1, 0.08, 0.7),
       new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.3 })
     );
-    lapBase.position.set(cash.wx - 0.85, 1.36, cash.wz);
+    lapBase.position.set(cash.wx - 0.95, 1.36, cash.wz);
     this.mainGroup.add(lapBase);
 
     const lapScreen = new THREE.Mesh(
       new THREE.BoxGeometry(1.06, 0.65, 0.06),
       new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.15 })
     );
-    lapScreen.position.set(cash.wx - 0.85, 1.66, cash.wz - 0.32);
+    lapScreen.position.set(cash.wx - 0.95, 1.66, cash.wz - 0.32);
     lapScreen.rotation.x = 0.2;
     this.mainGroup.add(lapScreen);
 
@@ -1054,8 +1312,75 @@ export class CafeRenderer3D {
       new THREE.BoxGeometry(0.46, 0.58, 0.3),
       new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.4, roughness: 0.35 })
     );
-    pine.position.set(cash.wx + 0.9, 1.56, cash.wz);
+    pine.position.set(cash.wx + 0.2, 1.56, cash.wz);
     this.mainGroup.add(pine);
+
+    // 3D Thermal Receipt / KOT Printer with paper slip sticking out!
+    const printerBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.4, 0.52),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 })
+    );
+    printerBody.position.set(cash.wx + 0.95, 1.48, cash.wz + 0.05);
+    this.mainGroup.add(printerBody);
+    const printerPaper = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.32, 0.04),
+      new THREE.MeshStandardMaterial({ color: 0xfffdf7, roughness: 0.8 })
+    );
+    printerPaper.position.set(cash.wx + 0.95, 1.76, cash.wz + 0.12);
+    printerPaper.rotation.x = -0.18;
+    this.mainGroup.add(printerPaper);
+
+    // 3D Tabletop Acrylic UPI QR Code Standee facing customers!
+    const qrStand = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.48, 0.06),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xbae6fd, emissiveIntensity: 0.3 })
+    );
+    qrStand.position.set(cash.wx + 1.62, 1.54, cash.wz - 0.18);
+    this.mainGroup.add(qrStand);
+
+    // 3D Glass Tip Jar with tiny gold coins!
+    const jar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.16, 0.34, 12),
+      new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.5, roughness: 0.1 })
+    );
+    jar.position.set(cash.wx - 1.72, 1.46, cash.wz - 0.14);
+    this.mainGroup.add(jar);
+    const coins = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.13, 0.13, 0.14, 10),
+      new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 })
+    );
+    coins.position.set(cash.wx - 1.72, 1.38, cash.wz - 0.14);
+    this.mainGroup.add(coins);
+
+    // 3D Cash Register Drawer tucked under desk front!
+    const drawer = new THREE.Mesh(
+      new THREE.BoxGeometry(1.4, 0.28, 0.82),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.6, roughness: 0.3 })
+    );
+    drawer.position.set(cash.wx, 1.02, cash.wz + 0.16);
+    this.mainGroup.add(drawer);
+
+    // 3D Swivel Office Chair & Bill File Cabinet inside Cashier Booth back wall!
+    const cChairSeat = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.36, 0.36, 0.12, 14),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 })
+    );
+    cChairSeat.position.set(cbP.wx - 1.65, 0.58, cbP.wz + 0.75);
+    this.mainGroup.add(cChairSeat);
+    const cChairBack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.62, 0.68, 0.1),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45 })
+    );
+    cChairBack.position.set(cbP.wx - 1.65, 0.94, cbP.wz + 1.02);
+    this.mainGroup.add(cChairBack);
+
+    const fileShelf = new THREE.Mesh(
+      new THREE.BoxGeometry(1.4, 1.55, 0.72),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 })
+    );
+    fileShelf.position.set(cbP.wx + 1.65, 0.78, cbP.wz + 1.3);
+    fileShelf.castShadow = true;
+    this.mainGroup.add(fileShelf);
 
     // Rotating green dashed pad INSIDE Cashier Booth (just like Pizza Ready video!)
     this.cashierPadMesh = new THREE.Mesh(
@@ -1080,14 +1405,39 @@ export class CafeRenderer3D {
   private buildUpstairsFloor(): void {
     const fw = WORLD_W * S;
     const fh = WORLD_H * S;
-    const slabTex = makeCheckerTexture('#fff1f2', '#ffe4e6', 14, 10);
+    // Open-air Smoking Terrace patio slate checker (clearly distinct from icy-blue Non-Smoking AC Room!)
+    const slabTex = makeCheckerTexture('#52525b', '#44444e', 14, 10);
     const slab = new THREE.Mesh(
       new THREE.BoxGeometry(fw - 1.6, 0.45, fh - 1.6),
-      new THREE.MeshStandardMaterial({ map: slabTex, roughness: 0.78 })
+      new THREE.MeshStandardMaterial({ map: slabTex, roughness: 0.82 })
     );
     slab.position.y = -0.22;
     slab.receiveShadow = true;
     this.upstairsGroup.add(slab);
+
+    // Subtle warm amber floor border marking the open-air Smoking Lounge zone
+    const smokeGlow = new THREE.Mesh(
+      new THREE.RingGeometry(11.5, 11.75, 48),
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide, transparent: true, opacity: 0.2 })
+    );
+    smokeGlow.rotation.x = -Math.PI / 2;
+    smokeGlow.position.set(0.5, 0.02, -3.2);
+    this.upstairsGroup.add(smokeGlow);
+
+    // Standing Smoking Area Signpost near the upstairs spiral stairs landing
+    const st = to3D(UPSTAIRS_ZONES.stairs.x, UPSTAIRS_ZONES.stairs.y);
+    const signPole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.1, 2.5, 8),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.35 })
+    );
+    signPole.position.set(st.wx + 2.25, 1.25, st.wz - 1.65);
+    this.upstairsGroup.add(signPole);
+    const signBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 0.68, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0xd97706, emissive: 0x92400e, emissiveIntensity: 0.35, roughness: 0.3 })
+    );
+    signBoard.position.set(st.wx + 2.25, 2.5, st.wz - 1.65);
+    this.upstairsGroup.add(signBoard);
 
     const railMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.4, metalness: 0.25 });
     const makeRail = (x: number, z: number, w: number, d: number) => {
@@ -1100,44 +1450,253 @@ export class CafeRenderer3D {
     makeRail(fw / 2 - 0.9, 0, 0.25, fh - 2);
     makeRail(0, fh / 2 - 0.9, fw - 2, 0.25);
 
-    const st = to3D(UPSTAIRS_ZONES.stairs.x, UPSTAIRS_ZONES.stairs.y);
     const stairs3D = buildSpiralStairs();
     stairs3D.position.set(st.wx, -1.2, st.wz);
     this.upstairsGroup.add(stairs3D);
 
+    // ============ ENCLOSED NON-SMOKING GLASS AC ROOM ============
     const ac = to3D(UPSTAIRS_ZONES.acRoom.x, UPSTAIRS_ZONES.acRoom.y);
     const acW = UPSTAIRS_ZONES.acRoom.w * S;
     const acH = UPSTAIRS_ZONES.acRoom.h * S;
     const acFloor = new THREE.Mesh(
       new THREE.BoxGeometry(acW, 0.12, acH),
-      new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.35 })
+      new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.3 })
     );
     acFloor.position.set(ac.wx, 0.04, ac.wz);
     acFloor.receiveShadow = true;
     this.upstairsGroup.add(acFloor);
 
-    const frontGlass = new THREE.Mesh(
-      new THREE.BoxGeometry(acW, 1.5, 0.1),
-      new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.24, roughness: 0.1 })
-    );
-    frontGlass.position.set(ac.wx, 0.75, ac.wz - acH / 2);
-    this.upstairsGroup.add(frontGlass);
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.26,
+      roughness: 0.08,
+      metalness: 0.15,
+    });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.45, roughness: 0.25 });
 
-    const cf = to3D(UPSTAIRS_ZONES.coffeeArea.x, UPSTAIRS_ZONES.coffeeArea.y);
-    const cfBase = new THREE.Mesh(
-      new THREE.BoxGeometry(UPSTAIRS_ZONES.coffeeArea.w * S, 1.35, UPSTAIRS_ZONES.coffeeArea.h * S),
-      new THREE.MeshStandardMaterial({ color: 0xf4cdd6, roughness: 0.38 })
+    // Front glass wall (left & right panes leaving open sliding entry doorway!)
+    const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(acW * 0.38, 1.65, 0.1), glassMat);
+    frontLeft.position.set(ac.wx - acW * 0.31, 0.85, ac.wz - acH / 2);
+    const frontRight = new THREE.Mesh(new THREE.BoxGeometry(acW * 0.38, 1.65, 0.1), glassMat);
+    frontRight.position.set(ac.wx + acW * 0.31, 0.85, ac.wz - acH / 2);
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(acW + 0.18, 0.16, 0.18), frameMat);
+    topBar.position.set(ac.wx, 1.72, ac.wz - acH / 2);
+    this.upstairsGroup.add(frontLeft, frontRight, topBar);
+
+    // Side & Back glass partition walls clearly sealing AC Room off from Smoking Terrace
+    const sideGlassL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.65, acH), glassMat);
+    sideGlassL.position.set(ac.wx - acW / 2, 0.85, ac.wz);
+    const sideGlassR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.65, acH), glassMat);
+    sideGlassR.position.set(ac.wx + acW / 2, 0.85, ac.wz);
+    const backGlass = new THREE.Mesh(new THREE.BoxGeometry(acW, 1.65, 0.14), glassMat);
+    backGlass.position.set(ac.wx, 0.85, ac.wz + acH / 2);
+    this.upstairsGroup.add(sideGlassL, sideGlassR, backGlass);
+
+    // Mounted Split AC Unit on the back wall of AC Room with cool cyan LED glow!
+    const acUnit = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 0.52, 0.42),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 })
     );
-    cfBase.position.set(cf.wx, 0.67, cf.wz);
+    acUnit.position.set(ac.wx, 1.95, ac.wz + acH / 2 - 0.24);
+    const acVent = new THREE.Mesh(
+      new THREE.BoxGeometry(2.2, 0.12, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 1.3 })
+    );
+    acVent.position.set(ac.wx, 1.76, ac.wz + acH / 2 - 0.46);
+    this.upstairsGroup.add(acUnit, acVent);
+
+    // ============ UPSTAIRS JUICE & MOCKTAIL BAR COUNTER ============
+    const jz = UPSTAIRS_ZONES.juiceArea;
+    const jP = to3D(jz.x, jz.y);
+    const jW = jz.w * S;
+    const jD = jz.h * S;
+    const juiceBase = new THREE.Mesh(
+      new THREE.BoxGeometry(jW, 1.24, jD),
+      new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.35 })
+    );
+    juiceBase.position.set(jP.wx, 0.62, jP.wz);
+    juiceBase.castShadow = true;
+    juiceBase.receiveShadow = true;
+    this.upstairsGroup.add(juiceBase);
+
+    const juiceTop = new THREE.Mesh(
+      new THREE.BoxGeometry(jW + 0.18, 0.14, jD + 0.18),
+      new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.25 })
+    );
+    juiceTop.position.set(jP.wx, 1.3, jP.wz);
+    this.upstairsGroup.add(juiceTop);
+
+    // Glowing coral-citrus neon strip on Juice Bar front
+    const juiceStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 0.12, jD - 0.3),
+      new THREE.MeshStandardMaterial({ color: 0xfb7185, emissive: 0xf43f5e, emissiveIntensity: 1.4 })
+    );
+    juiceStrip.position.set(jP.wx - jW / 2 - 0.04, 1.05, jP.wz);
+    this.upstairsGroup.add(juiceStrip);
+
+    // Fresh Fruit Display Bowls (limes, oranges, pineapple, strawberries)
+    const fruitCols = [0x84cc16, 0xf97316, 0xfacc15, 0xf43f5e];
+    fruitCols.forEach((fc, i) => {
+      const f = new THREE.Mesh(
+        new THREE.SphereGeometry(0.19, 10, 8),
+        new THREE.MeshStandardMaterial({ color: fc, roughness: 0.35 })
+      );
+      f.position.set(jP.wx - 1.1, 1.5, jP.wz - 0.72 + i * 0.48);
+      this.upstairsGroup.add(f);
+    });
+
+    // Animated Glass Juice Blender!
+    this.juiceBlender = new THREE.Group();
+    const bBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.32, 0.34, 12),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.35 })
+    );
+    bBase.position.y = 0.17;
+    const bJar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.2, 0.65, 12),
+      new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.48, roughness: 0.1 })
+    );
+    bJar.position.y = 0.66;
+    this.juiceSwirl = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.18, 0.42, 12),
+      new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xbe123c, emissiveIntensity: 0.4, roughness: 0.2 })
+    );
+    this.juiceSwirl.position.y = 0.55;
+    const bLid = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.3, 0.3, 0.08, 12),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a })
+    );
+    bLid.position.y = 1.01;
+    this.juiceBlender.add(bBase, bJar, this.juiceSwirl, bLid);
+    this.juiceBlender.position.set(jP.wx + 0.15, 1.37, jP.wz - 0.35);
+    this.upstairsGroup.add(this.juiceBlender);
+
+    // Animated Chrome Cocktail Shaker!
+    this.cocktailShaker = new THREE.Group();
+    const shBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.11, 0.48, 12),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.18 })
+    );
+    shBody.position.y = 0.24;
+    const shCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.15, 0.18, 12),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.9, roughness: 0.12 })
+    );
+    shCap.position.y = 0.56;
+    this.cocktailShaker.add(shBody, shCap);
+    this.cocktailShaker.position.set(jP.wx + 0.2, 1.37, jP.wz + 0.55);
+    this.upstairsGroup.add(this.cocktailShaker);
+
+    // Tall Mocktail Glasses + Fizzy Rising Bubbles!
+    const mCols = [0xec4899, 0x22c55e, 0xf59e0b];
+    const mbMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78 });
+    mCols.forEach((mc, i) => {
+      const glass = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.15, 0.12, 0.45, 10),
+        new THREE.MeshStandardMaterial({ color: mc, transparent: true, opacity: 0.85, emissive: mc, emissiveIntensity: 0.25 })
+      );
+      glass.position.set(jP.wx - 0.45, 1.6, jP.wz - 0.55 + i * 0.55);
+      this.upstairsGroup.add(glass);
+      const bub = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), mbMat.clone());
+      bub.position.set(jP.wx - 0.45, 1.9, jP.wz - 0.55 + i * 0.55);
+      this.upstairsGroup.add(bub);
+      this.mocktailBubbles.push(bub);
+    });
+
+    // ============ UPSTAIRS BOUTIQUE COFFEE MACHINE COUNTER ============
+    const cf = to3D(UPSTAIRS_ZONES.coffeeArea.x, UPSTAIRS_ZONES.coffeeArea.y);
+    const cfW = UPSTAIRS_ZONES.coffeeArea.w * S;
+    const cfD = UPSTAIRS_ZONES.coffeeArea.h * S;
+    const cfBase = new THREE.Mesh(
+      new THREE.BoxGeometry(cfW, 1.24, cfD),
+      new THREE.MeshStandardMaterial({ color: 0xbe123c, roughness: 0.35 })
+    );
+    cfBase.position.set(cf.wx, 0.62, cf.wz);
     cfBase.castShadow = true;
+    cfBase.receiveShadow = true;
     this.upstairsGroup.add(cfBase);
 
-    const esp = new THREE.Mesh(
-      new THREE.BoxGeometry(1.4, 0.9, 1.1),
-      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.75, roughness: 0.25 })
+    const cfTop = new THREE.Mesh(
+      new THREE.BoxGeometry(cfW + 0.18, 0.14, cfD + 0.18),
+      new THREE.MeshStandardMaterial({ color: 0xfff1f2, roughness: 0.24 })
     );
-    esp.position.set(cf.wx, 1.8, cf.wz);
-    this.upstairsGroup.add(esp);
+    cfTop.position.set(cf.wx, 1.3, cf.wz);
+    this.upstairsGroup.add(cfTop);
+
+    // Commercial 2-Group Stainless Espresso Machine!
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+    const espBody = new THREE.Mesh(
+      new THREE.BoxGeometry(1.35, 0.95, 1.85),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.25 })
+    );
+    espBody.position.set(cf.wx + 0.3, 1.84, cf.wz - 0.15);
+    espBody.castShadow = true;
+    this.upstairsGroup.add(espBody);
+
+    // Chrome top rail & stacked espresso cups on warmer!
+    for (let c = 0; c < 4; c++) {
+      const cup = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.1, 0.18, 10),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 })
+      );
+      cup.position.set(cf.wx + 0.35, 2.4, cf.wz - 0.72 + c * 0.38);
+      this.upstairsGroup.add(cup);
+    }
+
+    // Twin Brewing Group Heads + Live Animated Espresso Streams into Cups!
+    const streamMat = new THREE.MeshBasicMaterial({ color: 0x451a03, transparent: true, opacity: 0.9 });
+    const cSteamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 });
+    for (const gz of [-0.52, 0.18]) {
+      const head = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.14, 10), chromeMat);
+      head.position.set(cf.wx - 0.38, 1.98, cf.wz + gz);
+      this.upstairsGroup.add(head);
+
+      const cup = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.13, 0.1, 0.22, 10),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 })
+      );
+      cup.position.set(cf.wx - 0.44, 1.48, cf.wz + gz);
+      this.upstairsGroup.add(cup);
+
+      const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.38, 6), streamMat);
+      stream.position.set(cf.wx - 0.44, 1.76, cf.wz + gz);
+      stream.visible = false;
+      this.upstairsGroup.add(stream);
+      this.coffeeStreams.push(stream);
+
+      const st = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), cSteamMat.clone());
+      st.position.set(cf.wx - 0.44, 1.85, cf.wz + gz);
+      st.visible = false;
+      this.upstairsGroup.add(st);
+      this.coffeeSteams.push(st);
+    }
+
+    // Coffee Bean Grinder with Dark Bean Hopper!
+    const grinder = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.26, 0.65, 10),
+      chromeMat
+    );
+    grinder.position.set(cf.wx + 0.3, 1.69, cf.wz + 1.0);
+    this.upstairsGroup.add(grinder);
+    const hopper = new THREE.Mesh(
+      new THREE.ConeGeometry(0.26, 0.36, 10),
+      new THREE.MeshStandardMaterial({ color: 0x3b2314, transparent: true, opacity: 0.85, roughness: 0.3 })
+    );
+    hopper.rotation.x = Math.PI;
+    hopper.position.set(cf.wx + 0.3, 2.18, cf.wz + 1.0);
+    this.upstairsGroup.add(hopper);
+
+    // Colorful Flavored Syrup Bottles (Vanilla, Caramel, Hazelnut)
+    const sCols = [0xfef08a, 0xd97706, 0x92400e];
+    sCols.forEach((sc, i) => {
+      const bot = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.09, 0.42, 8),
+        new THREE.MeshStandardMaterial({ color: sc, roughness: 0.25 })
+      );
+      bot.position.set(cf.wx - 1.15, 1.58, cf.wz - 0.6 + i * 0.32);
+      this.upstairsGroup.add(bot);
+    });
 
     const sr = to3D(UPSTAIRS_ZONES.storeRoom.x, UPSTAIRS_ZONES.storeRoom.y);
     const store = new THREE.Mesh(
@@ -1148,13 +1707,34 @@ export class CafeRenderer3D {
     store.castShadow = true;
     this.upstairsGroup.add(store);
 
+    // Vibrant 3D Upstairs Trash Bin (between AC Room & Cafe Store Room — clear of Coffee pickup aisle!)
     const bn = to3D(UPSTAIRS_ZONES.dustbin.x, UPSTAIRS_ZONES.dustbin.y);
-    const binMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.9, 1.0, 0.8),
-      new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45 })
+    const binBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.95, 1.1, 0.85),
+      new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.42 })
     );
-    binMesh.position.set(bn.wx, 0.5, bn.wz);
-    this.upstairsGroup.add(binMesh);
+    binBody.position.set(bn.wx, 0.55, bn.wz);
+    binBody.castShadow = true;
+    this.upstairsGroup.add(binBody);
+    const binLid = new THREE.Mesh(
+      new THREE.BoxGeometry(1.04, 0.28, 0.94),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.38 })
+    );
+    binLid.position.set(bn.wx, 1.18, bn.wz);
+    binLid.castShadow = true;
+    this.upstairsGroup.add(binLid);
+    const binRim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.76, 0.08, 0.66),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 })
+    );
+    binRim.position.set(bn.wx, 1.33, bn.wz);
+    this.upstairsGroup.add(binRim);
+    const binStripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.62, 0.16, 0.04),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 })
+    );
+    binStripe.position.set(bn.wx, 0.68, bn.wz - 0.44);
+    this.upstairsGroup.add(binStripe);
 
     this.upstairsGroup.visible = false;
   }
@@ -1222,6 +1802,40 @@ export class CafeRenderer3D {
     lampMesh.position.set(w / 2 - 0.35, 1.3, -d / 2 + 0.35);
     group.add(lampMesh);
 
+    // Ceramic Ashtray + subtle ambient smoke wisps ONLY on upstairs Smoking Area tables (never inside AC Room!)
+    if (def.floor === 'upstairs' && !def.isAC) {
+      const ashtrayBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.21, 0.08, 12),
+        new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.3 })
+      );
+      ashtrayBase.position.set(-w / 2 + 0.36, 1.18, d / 2 - 0.36);
+      group.add(ashtrayBase);
+
+      const ember = new THREE.Mesh(
+        new THREE.SphereGeometry(0.045, 6, 6),
+        new THREE.MeshBasicMaterial({ color: 0xf97316 })
+      );
+      ember.position.set(-w / 2 + 0.36, 1.24, d / 2 - 0.36);
+      group.add(ember);
+
+      for (let wi = 0; wi < 2; wi++) {
+        const wisp = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 7, 7),
+          new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.35 })
+        );
+        wisp.position.set(-w / 2 + 0.36, 1.38, d / 2 - 0.36);
+        wisp.visible = false;
+        group.add(wisp);
+        this.smokingWisps.push({
+          mesh: wisp,
+          tableId: def.id,
+          baseX: -w / 2 + 0.36,
+          baseZ: d / 2 - 0.36,
+          phaseOffset: wi * 0.5 + (def.x + def.y) * 0.003,
+        });
+      }
+    }
+
     // Distinct 3D served dishes group (dynamically populated from tb.servedCategories!)
     const foodGroup = new THREE.Group();
     foodGroup.position.y = 1.15;
@@ -1252,6 +1866,188 @@ export class CafeRenderer3D {
     rig = { group, topMesh, topMat, lampMesh, lampMat, foodGroup, foodSignature: '', dirtyGroup };
     this.tableRigs.set(tb.def.id, rig);
     return rig;
+  }
+
+  private animateSmokingCustomer(rig: CharRig, active: boolean, t: number, seed: number): void {
+    if (!active) {
+      if (rig.smokeProp) rig.smokeProp.visible = false;
+      if (rig.smokePuffs) rig.smokePuffs.forEach((p) => (p.visible = false));
+      return;
+    }
+
+    if (!rig.smokeProp) {
+      // Cigarette stick held in right hand with tan filter & glowing orange ember tip
+      const prop = new THREE.Group();
+      const filter = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.028, 0.028, 0.1, 8),
+        new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 })
+      );
+      filter.rotation.x = Math.PI / 2;
+      filter.position.set(0, -0.28, 0.06);
+
+      const paper = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.026, 0.026, 0.24, 8),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 })
+      );
+      paper.rotation.x = Math.PI / 2;
+      paper.position.set(0, -0.28, 0.22);
+
+      const ember = new THREE.Mesh(
+        new THREE.SphereGeometry(0.036, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xf97316 })
+      );
+      ember.position.set(0, -0.28, 0.35);
+
+      prop.add(filter, paper, ember);
+      rig.rightArm.add(prop);
+      rig.smokeProp = prop;
+      rig.smokeEmber = ember;
+
+      // Soft billowing exhale puffs drifting upward & forward from mouth
+      const puffs: THREE.Mesh[] = [];
+      for (let i = 0; i < 2; i++) {
+        const pf = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 8, 8),
+          new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.45 })
+        );
+        pf.visible = false;
+        rig.group.add(pf);
+        puffs.push(pf);
+      }
+      rig.smokePuffs = puffs;
+    }
+
+    rig.smokeProp.visible = true;
+    const cycle = ((t + seed) % 4.2) / 4.2; // Smooth 4.2s puff cycle staggered per guest!
+
+    // Arm lifts cigarette to mouth -> holds for puff -> lowers smoothly
+    let armAngle = -0.45;
+    let emberPulse = 1.0;
+    if (cycle < 0.22) {
+      const k = cycle / 0.22;
+      armAngle = -0.45 + (-1.62 + 0.45) * (k * k * (3 - 2 * k));
+    } else if (cycle < 0.42) {
+      armAngle = -1.62;
+      emberPulse = 1.15 + Math.sin(t * 20) * 0.32;
+    } else if (cycle < 0.62) {
+      const k = (cycle - 0.42) / 0.2;
+      armAngle = -1.62 + (1.62 - 0.45) * (k * k * (3 - 2 * k));
+    }
+    rig.rightArm.rotation.x = armAngle;
+    if (rig.smokeEmber) {
+      rig.smokeEmber.scale.set(emberPulse, emberPulse, emberPulse);
+    }
+
+    // Gentle exhale smoke puffs drifting up & forward right after the inhale!
+    if (rig.smokePuffs) {
+      rig.smokePuffs.forEach((pf, idx) => {
+        const start = 0.36 + idx * 0.14;
+        const end = 0.94;
+        if (cycle >= start && cycle <= end) {
+          const u = (cycle - start) / (end - start);
+          pf.visible = true;
+          pf.position.set(
+            Math.sin(t * 2.5 + seed + idx * 2) * 0.12 * u,
+            1.28 + u * 1.15,
+            0.42 + u * 0.55
+          );
+          const sc = 0.48 + u * 1.12;
+          pf.scale.set(sc, sc, sc);
+          (pf.material as THREE.MeshBasicMaterial).opacity = (1 - u) * 0.52;
+        } else {
+          pf.visible = false;
+        }
+      });
+    }
+  }
+
+  private applySpiralClimb(
+    rig: CharRig,
+    climb: { from: FloorId; to: FloorId; progress: number },
+    currentFloor: FloorId,
+    categories: MenuCategory[],
+    hasWaste: boolean
+  ): boolean {
+    const p = climb.progress;
+    const goingUp = climb.from === 'main' && climb.to === 'upstairs';
+    const showFloor: FloorId = goingUp ? (p < 0.52 ? 'main' : 'upstairs') : p < 0.48 ? 'upstairs' : 'main';
+    if (showFloor !== currentFloor) {
+      rig.group.visible = false;
+      return false;
+    }
+
+    const stMain = to3D(STAIRS_MAIN_POINT.x, STAIRS_MAIN_POINT.y);
+    const stUp = to3D(STAIRS_UP_POINT.x, STAIRS_UP_POINT.y);
+    let wx = 0;
+    let wy = 0;
+    let wz = 0;
+    let angle = 0;
+
+    if (goingUp) {
+      if (showFloor === 'main') {
+        const u = Math.min(1, p / 0.52);
+        const a = u * 5.72;
+        const r = 0.72;
+        wx = stMain.wx + Math.cos(a) * r;
+        wz = stMain.wz + Math.sin(a) * r;
+        wy = 0.08 + u * 2.75;
+        angle = Math.atan2(-Math.sin(a), Math.cos(a));
+      } else {
+        const u = Math.min(1, (p - 0.52) / 0.48);
+        const a = u * 4.2;
+        const r = (1 - u) * 0.72;
+        wx = stUp.wx + Math.cos(a) * r;
+        wz = stUp.wz + Math.sin(a) * r;
+        wy = -1.55 + u * 1.55;
+        angle = Math.atan2(-Math.sin(a), Math.cos(a));
+      }
+    } else {
+      if (showFloor === 'upstairs') {
+        const u = Math.min(1, p / 0.48);
+        const a = (1 - u) * 4.2;
+        const r = u * 0.72;
+        wx = stUp.wx + Math.cos(a) * r;
+        wz = stUp.wz + Math.sin(a) * r;
+        wy = -u * 1.55;
+        angle = Math.atan2(Math.sin(a), -Math.cos(a));
+      } else {
+        const u = Math.min(1, (p - 0.48) / 0.52);
+        const a = (1 - u) * 5.72;
+        const r = 0.72;
+        wx = stMain.wx + Math.cos(a) * r;
+        wz = stMain.wz + Math.sin(a) * r;
+        wy = (1 - u) * 2.75;
+        angle = Math.atan2(Math.sin(a), -Math.cos(a));
+      }
+    }
+
+    const cycle = p * 26;
+    const bounce = Math.abs(Math.sin(cycle)) * 0.14;
+    rig.group.visible = true;
+    rig.group.position.set(wx, wy + bounce, wz);
+    rig.group.rotation.y = angle;
+    rig.lastX = wx;
+    rig.lastZ = wz;
+    rig.angle = angle;
+
+    const swing = Math.sin(cycle) * 0.78;
+    rig.leftArm.rotation.x = categories.length > 0 ? -0.95 : swing;
+    rig.rightArm.rotation.x = categories.length > 0 ? -0.95 : -swing;
+    rig.leftFoot.position.z = 0.05 + Math.sin(cycle) * 0.28;
+    rig.rightFoot.position.z = 0.05 - Math.sin(cycle) * 0.28;
+
+    const sig = categories.join('|');
+    if (rig.traySignature !== sig) {
+      rig.traySignature = sig;
+      while (rig.trayGroup.children.length > 0) rig.trayGroup.remove(rig.trayGroup.children[0]);
+      categories.forEach((cat, i) => {
+        const model = buildFoodModel3D(cat, 0.92);
+        model.position.y = i * 0.44;
+        rig.trayGroup.add(model);
+      });
+    }
+    rig.wasteMesh.visible = hasWaste;
+    return true;
   }
 
   private animateRig(
@@ -1409,15 +2205,136 @@ export class CafeRenderer3D {
       rig.dirtyGroup.visible = tb.status === 'dirty';
     }
 
-    // Ready trays on Service Counter pass with DISTINCT 3D food models!
+    // Animate Pizza Oven flames, 4-burner stove flames, sizzling pans, steam puffs & dishwashing bubbles!
+    const isCooking = sim.orders.some((o) => o.status === 'cooking');
+    const isPizzaCooking = sim.orders.some((o) => o.status === 'cooking' && o.primaryCategory === 'Pizza');
+    if (this.ovenFlameMesh) {
+      const fScale = (isPizzaCooking ? 1.35 : 0.88) + Math.sin(t * 14) * 0.16;
+      this.ovenFlameMesh.scale.set(1, fScale, 1);
+    }
+    this.burnerFlames.forEach((fl, idx) => {
+      fl.visible = isCooking;
+      if (isCooking) {
+        const pulse = 0.92 + Math.sin(t * 18 + idx * 1.6) * 0.22;
+        fl.scale.set(pulse, pulse, 1);
+      }
+    });
+    this.stovePans.forEach((pan, idx) => {
+      if (isCooking) {
+        pan.position.y = (idx >= 2 ? 1.24 : 1.14) + Math.abs(Math.sin(t * 12 + idx * 1.3)) * 0.04;
+        pan.rotation.z = Math.sin(t * 16 + idx) * 0.04;
+      } else {
+        pan.position.y = idx >= 2 ? 1.24 : 1.14;
+        pan.rotation.z = 0;
+      }
+    });
+    this.steamPuffs.forEach((puff, idx) => {
+      puff.visible = isCooking;
+      if (isCooking) {
+        const phase = (t * 0.9 + idx * 0.27) % 1;
+        puff.position.y = 1.45 + phase * 1.25;
+        const sc = 0.6 + phase * 1.15;
+        puff.scale.set(sc, sc, sc);
+        (puff.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * 0.58;
+      }
+    });
+    this.washBubbles.forEach((bub, idx) => {
+      const phase = (t * 0.65 + idx * 0.34) % 1;
+      bub.position.y = 1.05 + phase * 0.55;
+      const s = 0.7 + Math.sin(phase * Math.PI) * 0.55;
+      bub.scale.set(s, s, s);
+    });
+
+    // Animate Upstairs Coffee Machine brewing streams & steam + Juice Bar blender & cocktail shaker!
+    const isCoffeePreparing = sim.orders.some(
+      (o) => o.status === 'cooking' && o.items.some((it) => it.category === 'Coffee' || it.category === 'Teas & more')
+    );
+    const isMocktailPreparing = sim.orders.some(
+      (o) => o.status === 'cooking' && o.items.some((it) => it.category === 'Mocktail')
+    );
+    this.coffeeStreams.forEach((st, i) => {
+      st.visible = isCoffeePreparing;
+      if (isCoffeePreparing) {
+        st.scale.set(0.85 + Math.sin(t * 24 + i) * 0.25, 1, 0.85 + Math.sin(t * 24 + i) * 0.25);
+      }
+    });
+    this.coffeeSteams.forEach((sm, i) => {
+      sm.visible = isCoffeePreparing;
+      if (isCoffeePreparing) {
+        const phase = (t * 0.8 + i * 0.5) % 1;
+        sm.position.y = 1.65 + phase * 1.15;
+        const sc = 0.6 + phase * 1.05;
+        sm.scale.set(sc, sc, sc);
+        (sm.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * 0.58;
+      }
+    });
+    if (this.cocktailShaker) {
+      if (isMocktailPreparing) {
+        this.cocktailShaker.position.y = 1.65 + Math.abs(Math.sin(t * 16)) * 0.35;
+        this.cocktailShaker.rotation.z = Math.sin(t * 22) * 0.35;
+      } else {
+        this.cocktailShaker.position.y = 1.37;
+        this.cocktailShaker.rotation.z = 0;
+      }
+    }
+    if (this.juiceBlender) {
+      this.juiceBlender.rotation.y = isMocktailPreparing ? t * 10 : 0;
+      this.juiceSwirl.position.y = isMocktailPreparing ? 0.55 + Math.sin(t * 18) * 0.08 : 0.55;
+    }
+    this.mocktailBubbles.forEach((mb, i) => {
+      mb.visible = isMocktailPreparing;
+      if (isMocktailPreparing) {
+        const phase = (t * 1.1 + i * 0.33) % 1;
+        mb.position.y = 1.85 + phase * 0.72;
+        const sc = 0.65 + Math.sin(phase * Math.PI) * 0.6;
+        mb.scale.set(sc, sc, sc);
+      }
+    });
+
+    // Subtle rising ambient wisps on occupied Upstairs Smoking Area tables (never inside AC Room!)
+    this.smokingWisps.forEach((sw) => {
+      const tb = sim.tables.find((x) => x.def.id === sw.tableId);
+      const occupied =
+        sim.currentFloor === 'upstairs' &&
+        tb &&
+        (tb.status === 'seated_reading' || tb.status === 'waiting_food' || tb.status === 'eating');
+      sw.mesh.visible = Boolean(occupied);
+      if (occupied) {
+        const phase = (t * 0.42 + sw.phaseOffset) % 1;
+        sw.mesh.position.set(
+          sw.baseX + Math.sin(t * 1.6 + sw.phaseOffset * 6) * 0.14 * phase,
+          1.34 + phase * 1.35,
+          sw.baseZ + Math.cos(t * 1.2 + sw.phaseOffset * 5) * 0.09 * phase
+        );
+        const sc = 0.55 + phase * 1.15;
+        sw.mesh.scale.set(sc, sc, sc);
+        (sw.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * 0.36;
+      }
+    });
+
+    // Ready trays on Service Counter pass (main) AND Coffee/Juice Counters (upstairs)!
     while (this.trayGroup.children.length > 0) this.trayGroup.remove(this.trayGroup.children[0]);
     if (sim.currentFloor === 'main') {
-      sim.readyTrays.slice(0, 5).forEach((tr, i) => {
-        const tp = to3D(355 + i * 44, 580);
-        const model = buildFoodModel3D(tr.category, 1.02);
-        model.position.set(tp.wx, 1.38 + Math.sin(t * 5 + i) * 0.08, tp.wz);
-        this.trayGroup.add(model);
-      });
+      sim.readyTrays
+        .filter((tr) => tr.station !== 'cafe')
+        .slice(0, 5)
+        .forEach((tr, i) => {
+          const tp = to3D(355 + i * 44, 580);
+          const model = buildFoodModel3D(tr.category, 1.02);
+          model.position.set(tp.wx, 1.38 + Math.sin(t * 5 + i) * 0.08, tp.wz);
+          this.trayGroup.add(model);
+        });
+    } else {
+      sim.readyTrays
+        .filter((tr) => tr.station === 'cafe')
+        .slice(0, 5)
+        .forEach((tr, i) => {
+          const baseZone = tr.category === 'Mocktail' ? JUICE_PICKUP_POINT : COFFEE_PICKUP_POINT;
+          const tp = to3D(baseZone.x + 26, baseZone.y - 30 + i * 26);
+          const model = buildFoodModel3D(tr.category, 1.05);
+          model.position.set(tp.wx, 1.44 + Math.sin(t * 5 + i) * 0.08, tp.wz);
+          this.trayGroup.add(model);
+        });
     }
 
     // Animated green floor chevron guide arrows toward active mission target!
@@ -1442,23 +2359,29 @@ export class CafeRenderer3D {
       this.guideArrowsGroup.children.forEach((c) => (c.visible = false));
     }
 
-    // Sync Owner Nikitha
-    this.ownerRig.group.visible = sim.owner.floor === sim.currentFloor;
-    if (this.ownerRig.ring) {
-      const sc = 1 + Math.sin(t * 5) * 0.08;
-      this.ownerRig.ring.scale.set(sc, sc, 1);
+    // Sync Owner Nikitha (with lively spiral stair climbing animation!)
+    const ownerClimb = sim.activeClimbs.get('owner');
+    const ownerCats = sim.owner.carryingTrays.map((tr) => tr.category);
+    if (ownerClimb) {
+      this.applySpiralClimb(this.ownerRig, ownerClimb, sim.currentFloor, ownerCats, sim.owner.carryingWaste > 0);
+    } else {
+      this.ownerRig.group.visible = sim.owner.floor === sim.currentFloor;
+      if (this.ownerRig.ring) {
+        const sc = 1 + Math.sin(t * 5) * 0.08;
+        this.ownerRig.ring.scale.set(sc, sc, 1);
+      }
+      this.animateRig(
+        this.ownerRig,
+        sim.owner.x,
+        sim.owner.y,
+        sim.owner.walkCycle,
+        Math.hypot(sim.owner.vx, sim.owner.vy) > 4,
+        false,
+        null,
+        ownerCats,
+        sim.owner.carryingWaste > 0
+      );
     }
-    this.animateRig(
-      this.ownerRig,
-      sim.owner.x,
-      sim.owner.y,
-      sim.owner.walkCycle,
-      Math.hypot(sim.owner.vx, sim.owner.vy) > 4,
-      false,
-      null,
-      sim.owner.carryingTrays.map((tr) => tr.category),
-      sim.owner.carryingWaste > 0
-    );
 
     // Sync ALL Customer Parties (Leader + visibly seated companion members: 2, 3, or 4 total!)
     const activeCustIds = new Set<string>();
@@ -1474,24 +2397,41 @@ export class CafeRenderer3D {
         this.entityGroup.add(rig.group);
         this.customerRigs.set(c.id, rig);
       }
-      rig.group.visible = c.floor === sim.currentFloor;
+      const custClimb = sim.activeClimbs.get(c.id);
+      if (custClimb) {
+        this.applySpiralClimb(rig, custClimb, sim.currentFloor, [], false);
+        this.animateSmokingCustomer(rig, false, t, 0);
+      } else {
+        rig.group.visible = c.floor === sim.currentFloor;
+        const tbl = sim.tables.find((tb) => tb.def.id === c.tableId);
+        const seatOffsets = tbl ? getTableSeatOffsets(tbl.def) : [];
+        const isSeatedLeader =
+          c.state === 'reading_menu' || c.state === 'waiting_food' || c.state === 'eating';
+        const isMoving =
+          c.state === 'walking_to_table' ||
+          c.state === 'walking_to_counter' ||
+          c.state === 'returning_to_table' ||
+          c.state === 'walking_to_pay' ||
+          c.state === 'leaving';
+
+        let leaderAngle: number | null = null;
+        if (isSeatedLeader && tbl && seatOffsets[c.leaderSeatIndex]) {
+          const seat = seatOffsets[c.leaderSeatIndex];
+          leaderAngle = Math.atan2((tbl.def.x - seat.x) * S, (tbl.def.y - seat.y) * S);
+        }
+        this.animateRig(rig, c.x, c.y, c.walkCycle, isMoving, isSeatedLeader, leaderAngle, [], false);
+
+        // Smoking animation ONLY for seated customers in the upstairs open-air Smoking Area (never AC Room!)
+        const isSmokingLeader =
+          Boolean(tbl) &&
+          tbl!.def.floor === 'upstairs' &&
+          !tbl!.def.isAC &&
+          c.floor === 'upstairs' &&
+          isSeatedLeader;
+        this.animateSmokingCustomer(rig, isSmokingLeader, t, c.x * 0.03 + c.leaderSeatIndex * 1.1);
+      }
       const tbl = sim.tables.find((tb) => tb.def.id === c.tableId);
       const seatOffsets = tbl ? getTableSeatOffsets(tbl.def) : [];
-      const isSeatedLeader =
-        c.state === 'reading_menu' || c.state === 'waiting_food' || c.state === 'eating';
-      const isMoving =
-        c.state === 'walking_to_table' ||
-        c.state === 'walking_to_counter' ||
-        c.state === 'returning_to_table' ||
-        c.state === 'walking_to_pay' ||
-        c.state === 'leaving';
-
-      let leaderAngle: number | null = null;
-      if (isSeatedLeader && tbl && seatOffsets[c.leaderSeatIndex]) {
-        const seat = seatOffsets[c.leaderSeatIndex];
-        leaderAngle = Math.atan2((tbl.def.x - seat.x) * S, (tbl.def.y - seat.y) * S);
-      }
-      this.animateRig(rig, c.x, c.y, c.walkCycle, isMoving, isSeatedLeader, leaderAngle, [], false);
 
       // Render ALL 1–3 OTHER group members visibly sitting in their chairs while leader reads/orders/waits/eats!
       if (
@@ -1499,6 +2439,7 @@ export class CafeRenderer3D {
         c.state !== 'walking_to_table' &&
         c.state !== 'leaving'
       ) {
+        const isSmokingZoneTable = tbl.def.floor === 'upstairs' && !tbl.def.isAC;
         for (const pm of c.partyMembers) {
           if (pm.isLeader) continue;
           const seat = seatOffsets[pm.seatIndex];
@@ -1515,6 +2456,7 @@ export class CafeRenderer3D {
           cRig.group.visible = tbl.def.floor === sim.currentFloor;
           const faceAngle = Math.atan2((tbl.def.x - seat.x) * S, (tbl.def.y - seat.y) * S);
           this.animateRig(cRig, seat.x, seat.y, 0, false, true, faceAngle, [], false);
+          this.animateSmokingCustomer(cRig, isSmokingZoneTable, t, seat.x * 0.02 + pm.seatIndex * 1.45);
         }
       }
     }
@@ -1529,6 +2471,77 @@ export class CafeRenderer3D {
       if (!activeCompIds.has(id)) {
         this.entityGroup.remove(rig.group);
         this.companionRigs.delete(id);
+      }
+    }
+
+    // Sync 3D Customer Cars (Road -> Drop-off -> Watchman Valet Parking Bays!)
+    const activeCarIds = new Set<string>();
+    for (const car of sim.cars) {
+      activeCarIds.add(car.id);
+      let cGroup = this.carRigs.get(car.id);
+      if (!cGroup) {
+        cGroup = new THREE.Group();
+        const bodyMat = new THREE.MeshStandardMaterial({ color: car.color, roughness: 0.28, metalness: 0.35 });
+        const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.72, 3.6), bodyMat);
+        chassis.position.y = 0.52;
+        chassis.castShadow = true;
+        cGroup.add(chassis);
+
+        const cabin = new THREE.Mesh(
+          new THREE.BoxGeometry(1.62, 0.62, 1.95),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.65 })
+        );
+        cabin.position.set(0, 1.12, -0.1);
+        cabin.castShadow = true;
+        cGroup.add(cabin);
+
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.14, 1.6), bodyMat);
+        roof.position.set(0, 1.44, -0.1);
+        cGroup.add(roof);
+
+        // 4 dark wheels
+        const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 12);
+        const wheelMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.8 });
+        for (const wx of [-0.95, 0.95]) {
+          for (const wz of [-1.05, 1.05]) {
+            const wh = new THREE.Mesh(wheelGeo, wheelMat);
+            wh.rotation.z = Math.PI / 2;
+            wh.position.set(wx, 0.32, wz);
+            cGroup.add(wh);
+          }
+        }
+
+        // Front glowing headlights + red rear taillights
+        const headMat = new THREE.MeshStandardMaterial({
+          color: 0xfef08a,
+          emissive: 0xfde047,
+          emissiveIntensity: 1.8,
+        });
+        const tailMat = new THREE.MeshStandardMaterial({
+          color: 0xf43f5e,
+          emissive: 0xe11d48,
+          emissiveIntensity: 1.5,
+        });
+        for (const lx of [-0.62, 0.62]) {
+          const hl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.08), headMat);
+          hl.position.set(lx, 0.56, 1.82);
+          const tl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.08), tailMat);
+          tl.position.set(lx, 0.58, -1.82);
+          cGroup.add(hl, tl);
+        }
+
+        this.mainGroup.add(cGroup);
+        this.carRigs.set(car.id, cGroup);
+      }
+      cGroup.visible = sim.currentFloor === 'main';
+      const cp = to3D(car.x, car.y);
+      cGroup.position.set(cp.wx, -0.05, cp.wz);
+      cGroup.rotation.y = car.angle;
+    }
+    for (const [id, cg] of this.carRigs.entries()) {
+      if (!activeCarIds.has(id)) {
+        this.mainGroup.remove(cg);
+        this.carRigs.delete(id);
       }
     }
 
@@ -1551,19 +2564,68 @@ export class CafeRenderer3D {
         this.staffRigs.set(s.def.id, rig);
       }
       if (rig) {
-        rig.group.visible = s.hired && s.floor === sim.currentFloor;
+        const staffClimb = s.hired ? sim.activeClimbs.get(s.def.id) : undefined;
         const cats = s.carryingTray ? [s.carryingTray.category] : [];
+        if (staffClimb) {
+          this.applySpiralClimb(rig, staffClimb, sim.currentFloor, cats, s.carryingWaste);
+          continue;
+        }
+        rig.group.visible = s.hired && s.floor === sim.currentFloor;
+        const isMidhunWalking =
+          s.def.role === 'cafe_master' &&
+          (s.busyState === 'cooking'
+            ? Math.abs(s.y - 318) > 3 && Math.abs(s.y - 445) > 3
+            : Math.abs(s.y - 382) > 3);
+        const isChefCooking =
+          s.busyState === 'cooking' &&
+          !isMidhunWalking &&
+          (s.def.role === 'master_chef' ||
+            s.def.role === 'bakery_chef' ||
+            s.def.role === 'pizza_master' ||
+            s.def.role === 'cafe_master' ||
+            s.def.role === 'assistant_chef');
+        const facingChef =
+          s.def.role === 'cashier'
+            ? Math.PI
+            : s.def.role === 'cafe_master'
+            ? isMidhunWalking
+              ? null // Face walking direction smoothly between Juice Bar & Coffee Machine!
+              : -Math.PI / 2 // Face LEFT straight into the Coffee Machine / Juice Bar counter!
+            : isChefCooking ||
+              s.def.role === 'master_chef' ||
+              s.def.role === 'bakery_chef' ||
+              s.def.role === 'pizza_master' ||
+              s.def.role === 'assistant_chef'
+            ? 0 // Face straight toward the stove / pizza oven / pastry case while prepping!
+            : null;
         this.animateRig(
           rig,
           s.x,
           s.y,
-          s.walkCycle,
-          s.busyState !== 'idle' && s.busyState !== 'billing' && s.busyState !== 'cooking',
+          isChefCooking ? t * 14 : s.walkCycle,
+          isMidhunWalking || (s.busyState !== 'idle' && s.busyState !== 'billing' && s.busyState !== 'cooking'),
           false,
-          s.def.role === 'cashier' || s.def.role === 'master_chef' ? Math.PI : null,
+          facingChef,
           cats,
           s.carryingWaste
         );
+        // Subtle laptop typing animation for Cashier Archana while billing/taking orders!
+        if (s.def.role === 'cashier' && s.busyState === 'billing') {
+          rig.leftArm.rotation.x = -0.92 + Math.sin(t * 20) * 0.14;
+          rig.rightArm.rotation.x = -0.92 + Math.cos(t * 22) * 0.14;
+        }
+        // Lively chopping / pan-tossing / cocktail-shaking / espresso-pouring animations!
+        if (isChefCooking) {
+          if (s.def.role === 'cafe_master') {
+            rig.leftArm.rotation.x = -1.1 + Math.sin(t * 18) * 0.4;
+            rig.rightArm.rotation.x = -1.1 + Math.sin(t * 18 + 0.5) * 0.4;
+            rig.group.position.y = Math.abs(Math.sin(t * 9)) * 0.08;
+          } else {
+            rig.leftArm.rotation.x = -0.85 + Math.sin(t * 13 + s.def.homeX) * 0.48;
+            rig.rightArm.rotation.x = -0.85 - Math.sin(t * 13 + s.def.homeX) * 0.48;
+            rig.group.position.y = Math.abs(Math.sin(t * 7 + s.def.homeX)) * 0.09;
+          }
+        }
       }
     }
 
@@ -1648,6 +2710,17 @@ export class CafeRenderer3D {
       const entS = this.project(0, 0.85, -WORLD_H * S / 2 + 1.5, w, h);
       if (entS.visible) pill(entS.sx, entS.sy, 'ENTRANCE ↓', 'rgba(159,18,57,0.9)', '#fef3c7', 9, '#fda4af');
 
+      const parkSignS = this.project(6.2, 2.75, -WORLD_H * S / 2 - 1.5, w, h);
+      if (parkSignS.visible) pill(parkSignS.sx, parkSignS.sy, '🅿️ PARKING', '#0284c7', '#fff', 9.5, '#bae6fd');
+
+      for (const car of sim.cars) {
+        if (car.state === 'waiting_valet') {
+          const cp = to3D(car.x, car.y);
+          const cs = this.project(cp.wx, 2.1, cp.wz, w, h);
+          if (cs.visible) pill(cs.sx, cs.sy, 'VALET 🅿️', '#f59e0b', '#1c1917', 8.5);
+        }
+      }
+
       const krP = to3D(MAIN_ZONES.kitchenRoom.x, MAIN_ZONES.kitchenRoom.y);
       const krS = this.project(krP.wx, 2.35, krP.wz + 1.8, w, h);
       if (krS.visible) pill(krS.sx, krS.sy, '🍕 KITCHEN (Walk In)', 'rgba(190,18,60,0.9)', '#fff', 9.5, '#fda4af');
@@ -1689,6 +2762,31 @@ export class CafeRenderer3D {
           ctx.restore();
         }
       }
+    } else {
+      const smokeSign = this.project(0, 3.0, -WORLD_H * S / 2 + 1.8, w, h);
+      if (smokeSign.visible) {
+        pill(smokeSign.sx, smokeSign.sy, '🚬 SMOKING AREA · Open Air Terrace', 'rgba(180,83,9,0.92)', '#fef3c7', 10, '#fcd34d');
+      }
+
+      const stp = to3D(UPSTAIRS_ZONES.stairs.x, UPSTAIRS_ZONES.stairs.y);
+      const smkPost = this.project(stp.wx + 2.25, 3.15, stp.wz - 1.65, w, h);
+      if (smkPost.visible) pill(smkPost.sx, smkPost.sy, '🚬 Smoking Zone', 'rgba(217,119,6,0.9)', '#fff', 8.5, '#fde68a');
+
+      const jp = to3D(UPSTAIRS_ZONES.juiceArea.x, UPSTAIRS_ZONES.juiceArea.y);
+      const jS = this.project(jp.wx, 2.7, jp.wz, w, h);
+      if (jS.visible) pill(jS.sx, jS.sy, '🍹 JUICE & MOCKTAIL BAR', 'rgba(5,150,105,0.92)', '#ecfdf5', 9.5, '#6ee7b7');
+
+      const cp = to3D(UPSTAIRS_ZONES.coffeeArea.x, UPSTAIRS_ZONES.coffeeArea.y);
+      const cS = this.project(cp.wx, 2.8, cp.wz, w, h);
+      if (cS.visible) pill(cS.sx, cS.sy, '☕ COFFEE MACHINE BAR', 'rgba(190,18,60,0.92)', '#ffe4e6', 9.5, '#fda4af');
+
+      const acp = to3D(UPSTAIRS_ZONES.acRoom.x, UPSTAIRS_ZONES.acRoom.y);
+      const acS = this.project(acp.wx, 2.25, acp.wz - 1.5, w, h);
+      if (acS.visible) pill(acS.sx, acS.sy, '❄ AC ROOM · 🚭 NO SMOKING', 'rgba(2,132,199,0.94)', '#e0f2fe', 9.5, '#bae6fd');
+
+      const ubP = to3D(UPSTAIRS_ZONES.dustbin.x, UPSTAIRS_ZONES.dustbin.y);
+      const ubS = this.project(ubP.wx, 1.85, ubP.wz, w, h);
+      if (ubS.visible) pill(ubS.sx, ubS.sy, sim.owner.carryingWaste > 0 ? 'DROP BIN!' : 'TRASH', '#dc2626', '#fff', 9);
     }
 
     // Table labels (+ No., #1, WIPE, 😍 when eating!)
@@ -1709,9 +2807,11 @@ export class CafeRenderer3D {
       }
 
       if (tb.assignedNumber !== null) {
-        pill(sc.sx, sc.sy, `#${tb.assignedNumber}`, 'rgba(190,18,60,0.92)', '#fff', 10.5, '#fecdd3');
+        const tag = tb.def.floor === 'upstairs' ? (tb.def.isAC ? `🚭 #${tb.assignedNumber}` : `🚬 #${tb.assignedNumber}`) : `#${tb.assignedNumber}`;
+        pill(sc.sx, sc.sy, tag, tb.def.isAC ? 'rgba(2,132,199,0.92)' : 'rgba(190,18,60,0.92)', '#fff', 10.5, tb.def.isAC ? '#bae6fd' : '#fecdd3');
       } else if (tb.def.defaultLabel) {
-        pill(sc.sx, sc.sy, `${tb.def.defaultLabel} (+No)`, 'rgba(30,41,59,0.82)', '#fff', 9);
+        const zoneTag = tb.def.floor === 'upstairs' ? (tb.def.isAC ? '🚭 ' : '🚬 ') : '';
+        pill(sc.sx, sc.sy, `${zoneTag}${tb.def.defaultLabel} (+No)`, tb.def.isAC ? 'rgba(2,132,199,0.85)' : 'rgba(30,41,59,0.88)', '#fff', 9);
       } else {
         pill(sc.sx, sc.sy, '+ No.', 'rgba(255,255,255,0.9)', '#334155', 9.5);
       }
@@ -1719,7 +2819,7 @@ export class CafeRenderer3D {
 
     // Customer leader bubbles (ORDER / ₹ BILL / 📖 / party count)
     for (const c of sim.customers) {
-      if (c.floor !== sim.currentFloor) continue;
+      if (c.floor !== sim.currentFloor || sim.activeClimbs.has(c.id)) continue;
       const p3 = to3D(c.x, c.y);
       const s = this.project(p3.wx, 2.55, p3.wz, w, h);
       if (!s.visible) continue;
@@ -1741,17 +2841,47 @@ export class CafeRenderer3D {
 
     // Staff names
     for (const st of sim.staff) {
-      if (!st.hired || st.floor !== sim.currentFloor) continue;
+      if (!st.hired || st.floor !== sim.currentFloor || sim.activeClimbs.has(st.def.id)) continue;
       const p3 = to3D(st.x, st.y);
       const s = this.project(p3.wx, 2.3, p3.wz, w, h);
       if (s.visible) pill(s.sx, s.sy, st.def.name, 'rgba(15,23,42,0.84)', '#fde68a', 8.5);
     }
 
     // Owner Nikitha gold pill
-    if (sim.owner.floor === sim.currentFloor) {
-      const o3 = to3D(sim.owner.x, sim.owner.y);
-      const s = this.project(o3.wx, 2.45, o3.wz, w, h);
-      if (s.visible) pill(s.sx, s.sy, '★ Nikitha', '#be123c', '#fef08a', 9.5, '#fbbf24');
+    if (sim.owner.floor === sim.currentFloor || sim.activeClimbs.has('owner')) {
+      const oc = sim.activeClimbs.get('owner');
+      const owPos = this.ownerRig.group.position;
+      if (this.ownerRig.group.visible) {
+        const s = this.project(owPos.x, owPos.y + 2.45, owPos.z, w, h);
+        if (s.visible) {
+          const label = oc ? (oc.to === 'upstairs' ? '★ Nikitha ↑' : '★ Nikitha ↓') : '★ Nikitha';
+          pill(s.sx, s.sy, label, '#be123c', '#fef08a', 9.5, '#fbbf24');
+        }
+      }
+    }
+
+    // Floating climb badges for any customers or staff actively climbing the spiral stairs!
+    for (const climb of sim.activeClimbs.values()) {
+      if (climb.kind === 'owner') continue;
+      const rig =
+        climb.kind === 'customer' ? this.customerRigs.get(climb.id) : this.staffRigs.get(climb.id);
+      if (!rig || !rig.group.visible) continue;
+      const who =
+        climb.kind === 'staff'
+          ? sim.staff.find((st) => st.def.id === climb.id)?.def.name ?? 'Staff'
+          : sim.customers.find((cu) => cu.id === climb.id)?.name ?? 'Guest';
+      const s = this.project(rig.group.position.x, rig.group.position.y + 2.45, rig.group.position.z, w, h);
+      if (s.visible) {
+        pill(
+          s.sx,
+          s.sy,
+          climb.to === 'upstairs' ? `${who} ↑ Up` : `${who} ↓ Down`,
+          climb.to === 'upstairs' ? 'rgba(217,119,6,0.92)' : 'rgba(2,132,199,0.92)',
+          '#fff',
+          8.5,
+          '#fef3c7'
+        );
+      }
     }
 
     // Floating feedback text

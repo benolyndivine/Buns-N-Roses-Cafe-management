@@ -86,17 +86,54 @@ export const LevelUpModal: React.FC<Props> = ({ levelUp, onClaim }) => {
 
         <div
           style={{
-            background: 'rgba(255,255,255,0.82)',
+            background: 'rgba(255,255,255,0.86)',
             border: '2px solid #f59e0b',
             borderRadius: 16,
             padding: '12px 14px',
             marginBottom: 18,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
           }}
         >
-          <div style={{ fontSize: 10.5, fontWeight: 800, color: '#92400e' }}>REWARD BONUS</div>
-          <div style={{ fontSize: 28, fontWeight: 900, color: '#059669', fontFamily: 'var(--font-mono)' }}>
-            +{formatINR(levelUp.cashBonus)}
+          <div>
+            <div style={{ fontSize: 10.5, fontWeight: 800, color: '#92400e' }}>LEVEL UP CASH BONUS</div>
+            <div style={{ fontSize: 28, fontWeight: 900, color: '#059669', fontFamily: 'var(--font-mono)' }}>
+              +{formatINR(levelUp.cashBonus)}
+            </div>
           </div>
+          {(levelUp.freeGift || levelUp.ratingBonus) && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5, borderTop: '1px dashed rgba(217,119,6,0.45)', paddingTop: 8 }}>
+              {levelUp.freeGift && (
+                <div
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 800,
+                    color: '#be123c',
+                    background: 'rgba(244,63,94,0.1)',
+                    borderRadius: 10,
+                    padding: '6px 10px',
+                  }}
+                >
+                  🎁 FREE GIFT: {levelUp.freeGift}
+                </div>
+              )}
+              {levelUp.ratingBonus && (
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 800,
+                    color: '#0369a1',
+                    background: 'rgba(2,132,199,0.1)',
+                    borderRadius: 10,
+                    padding: '5px 10px',
+                  }}
+                >
+                  ⭐ +{levelUp.ratingBonus.toFixed(1)} Cafe Reputation Boost!
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <button

@@ -54,9 +54,9 @@ export function getCalendarInfo(globalDay: number): CalendarInfo {
 
   let rushMultiplier = 1.0;
   if (dayOfWeekIndex === 4) rushMultiplier = 1.15; // Friday slightly busy
-  if (dayOfWeekIndex === 5) rushMultiplier = 1.55; // Saturday rush
-  if (dayOfWeekIndex === 6) rushMultiplier = 1.7; // Sunday rush
-  if (festivalName) rushMultiplier = Math.max(rushMultiplier, 1.95) + (isWeekend ? 0.25 : 0);
+  if (dayOfWeekIndex === 5) rushMultiplier = 2.05; // Saturday rush (₹80k–₹95k target!)
+  if (dayOfWeekIndex === 6) rushMultiplier = 2.2;  // Sunday rush (₹85k–₹1L target!)
+  if (festivalName) rushMultiplier = Math.max(rushMultiplier, 2.35) + (isWeekend ? 0.25 : 0); // Festival peak (₹90k–₹1L+!)
 
   return {
     globalDay,

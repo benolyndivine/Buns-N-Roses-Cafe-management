@@ -31,7 +31,7 @@ export const TitleScreen: React.FC<Props> = ({ hasSavedGame, onNewGame, onContin
         </div>
         <h1 className="brand-title">Buns N Roses</h1>
         <p className="brand-sub">
-          Play as owner <strong>Nikitha</strong>! Run the open-air garden cafe & upstairs AC room,
+          Play as owner <strong>Nikitha</strong>! Run the open-air garden cafe, upstairs smoking terrace & non-smoking AC room,
           assign table numbers, print KOTs, take UPI / Card payments on the PineLabs terminal,
           hire your dream team & grow monthly profits.
         </p>

@@ -18,7 +18,7 @@ import {
 import { formatINR } from '../game/calendarData';
 import { isItemAvailableAt, MENU_CATEGORIES, MENU_ITEMS, MENU_MAP } from '../game/menuData';
 import { CafeSimulation } from '../game/simulation';
-import { getUpgradeCost, OWNER_UPGRADES } from '../game/staffData';
+import { getStaffUpgradeCost, getUpgradeCost, MAX_STAFF_LEVEL, OWNER_UPGRADES } from '../game/staffData';
 import {
   ActivePaymentFlow,
   ActivePrintSlip,
@@ -70,6 +70,17 @@ export const LaptopPOS: React.FC<Props> = ({
     ? snap.tables.find((t) => t.def.id === selectedCust.tableId) ?? null
     : null;
 
+  const isUpstairsOrder = selectedTable?.def.floor === 'upstairs';
+  const visibleCategories: MenuCategory[] = isUpstairsOrder
+    ? MENU_CATEGORIES.filter((c) => c === 'Coffee' || c === 'Mocktail' || c === 'Teas & more')
+    : MENU_CATEGORIES;
+
+  useEffect(() => {
+    if (isUpstairsOrder && !visibleCategories.includes(activeCategory)) {
+      setActiveCategory('Coffee');
+    }
+  }, [isUpstairsOrder, activeCategory, visibleCategories]);
+
   const activeOrderForCust = selectedCust?.orderId
     ? snap.orders.find((o) => o.id === selectedCust.orderId) ?? null
     : kotCreatedOrderId
@@ -113,6 +124,16 @@ export const LaptopPOS: React.FC<Props> = ({
   const addToCart = (menuId: string) => {
     const item = MENU_MAP[menuId];
     if (!item) return;
+    if (
+      isUpstairsOrder &&
+      item.category !== 'Coffee' &&
+      item.category !== 'Mocktail' &&
+      item.category !== 'Teas & more' &&
+      item.station !== 'cafe'
+    ) {
+      setPosError('Upstairs serves DRINKS ONLY (Coffee, Mocktail & Teas)!');
+      return;
+    }
     if (!isItemAvailableAt(item, snap.timeMinutes)) {
       setPosError('Pizzas are only available from 6:00 PM to 10:00 PM!');
       return;
@@ -511,7 +532,12 @@ export const LaptopPOS: React.FC<Props> = ({
                             : '⚠ ASSIGN TABLE NUMBER FIRST (+ No.)'}
                         </div>
                         <div style={{ fontSize: 10, color: '#94a3b8' }}>
-                          {selectedTable.def.floor === 'main' ? 'Main Floor' : `Upstairs (${selectedTable.def.defaultLabel})`} · {selectedCust.name}
+                          {selectedTable.def.floor === 'main'
+                            ? 'Main Floor'
+                            : selectedTable.def.isAC
+                            ? `Upstairs (${selectedTable.def.defaultLabel} · ❄ AC · 🚭 No Smoking)`
+                            : `Upstairs (${selectedTable.def.defaultLabel} · 🚬 Smoking Area)`}{' '}
+                          · {selectedCust.name}
                         </div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -573,6 +599,23 @@ export const LaptopPOS: React.FC<Props> = ({
                 )}
 
                 {/* Menu Category Pills */}
+                {isUpstairsOrder && (
+                  <div
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: 800,
+                      color: '#fde68a',
+                      background: 'rgba(180,83,9,0.22)',
+                      border: '1px solid rgba(251,191,36,0.45)',
+                      borderRadius: 9,
+                      padding: '5px 10px',
+                      marginBottom: 4,
+                      flexShrink: 0,
+                    }}
+                  >
+                    ☕ Upstairs Policy: Drinks Only (Coffee, Mocktail &amp; Teas)
+                  </div>
+                )}
                 <div
                   className="scrollbar-thin"
                   style={{
@@ -586,7 +629,7 @@ export const LaptopPOS: React.FC<Props> = ({
                     padding: '4px 2px 6px',
                   }}
                 >
-                  {MENU_CATEGORIES.map((cat) => (
+                  {visibleCategories.map((cat) => (
                     <button
                       key={cat}
                       onClick={() => setActiveCategory(cat)}
@@ -909,6 +952,31 @@ export const LaptopPOS: React.FC<Props> = ({
           {/* ============ TAB 3: PROFIT & ANALYTICS ============ */}
           {tab === 'analytics' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Live Daily Revenue Target Bar (₹40k Mon–Fri / ₹80k–₹1L Sat/Sun/Festivals!) */}
+              {(() => {
+                const isPeak = snap.calendar.isWeekend || Boolean(snap.calendar.festivalName);
+                const target = snap.calendar.festivalName ? 100000 : snap.calendar.isWeekend ? 85000 : 40000;
+                const pct = Math.min(100, Math.round((snap.todayStats.revenue / target) * 100));
+                return (
+                  <div className="panel-card" style={{ borderColor: isPeak ? '#f59e0b' : '#38bdf8', background: 'linear-gradient(90deg, rgba(15,23,42,0.95), rgba(30,41,59,0.95))' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, marginBottom: 6 }}>
+                      <span style={{ fontWeight: 800, color: isPeak ? '#fde68a' : '#7dd3fc' }}>
+                        {isPeak ? '🔥 RUSH DAY TARGET' : '📈 WEEKDAY TARGET'} ({snap.calendar.dayOfWeek}{snap.calendar.festivalName ? ` · ${snap.calendar.festivalName}` : ''})
+                      </span>
+                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800 }}>
+                        {formatINR(snap.todayStats.revenue)} / {formatINR(target)} ({pct}%)
+                      </span>
+                    </div>
+                    <div style={{ height: 9, borderRadius: 99, background: '#0f172a', overflow: 'hidden' }}>
+                      <div style={{ height: '100%', width: `${pct}%`, borderRadius: 99, background: isPeak ? 'linear-gradient(90deg,#f59e0b,#f43f5e)' : 'linear-gradient(90deg,#0284c7,#10b981)', transition: 'width 0.3s ease' }} />
+                    </div>
+                    <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 5 }}>
+                      Mon–Fri Average: <strong style={{ color: '#e2e8f0' }}>₹40,000</strong> · Sat, Sun & Festivals: <strong style={{ color: '#fde68a' }}>₹80,000 – ₹1,00,000</strong>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="analytics-kpis">
                 <div className="panel-card">
                   <div style={{ fontSize: 10, color: '#94a3b8' }}>TODAY REVENUE</div>
@@ -1145,7 +1213,7 @@ export const LaptopPOS: React.FC<Props> = ({
                       <span>Salary: <strong style={{ color: '#fde68a' }}>{formatINR(s.def.monthlySalary)}/mo</strong></span>
                       <span>Status: {s.hired ? s.busyState : 'Available'}</span>
                     </div>
-                    {!s.hired && (
+                    {!s.hired ? (
                       <button
                         className="btn-xs btn-rose"
                         style={{ marginTop: 4, padding: '9px' }}
@@ -1156,6 +1224,44 @@ export const LaptopPOS: React.FC<Props> = ({
                       >
                         Hire {s.def.name} · {formatINR(s.def.hireCost)}
                       </button>
+                    ) : (
+                      (() => {
+                        const maxed = s.level >= MAX_STAFF_LEVEL;
+                        const upCost = getStaffUpgradeCost(s.def, s.level);
+                        return (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 4 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontWeight: 800 }}>
+                              <span style={{ color: '#fbbf24' }}>★ Staff Level {s.level}/{MAX_STAFF_LEVEL}</span>
+                              <span style={{ color: '#6ee7b7' }}>+{Math.round((s.level - 1) * 14)}% Boost</span>
+                            </div>
+                            <div style={{ height: 5, background: '#0f172a', borderRadius: 99, overflow: 'hidden' }}>
+                              <div
+                                style={{
+                                  height: '100%',
+                                  width: `${(s.level / MAX_STAFF_LEVEL) * 100}%`,
+                                  background: 'linear-gradient(90deg, #f59e0b, #10b981)',
+                                }}
+                              />
+                            </div>
+                            {maxed ? (
+                              <div className="btn-xs btn-emerald" style={{ padding: '7px', cursor: 'default' }}>
+                                ★ MAX LEVEL {MAX_STAFF_LEVEL}
+                              </div>
+                            ) : (
+                              <button
+                                className="btn-xs btn-amber"
+                                style={{ padding: '8px' }}
+                                onClick={() => {
+                                  const res = sim.upgradeStaff(s.def.id);
+                                  if (!res.ok) sim.showToast(res.error ?? 'Need more cash', 'amber');
+                                }}
+                              >
+                                Upgrade {s.def.name} → Lv {s.level + 1} · {formatINR(upCost)}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()
                     )}
                   </div>
                 ))}
@@ -1163,16 +1269,65 @@ export const LaptopPOS: React.FC<Props> = ({
             </div>
           )}
 
-          {/* ============ TAB 5: OWNER & CAFE UPGRADES ============ */}
+          {/* ============ TAB 5: OWNER, COOKING, POPULARITY & CAFE UPGRADES ============ */}
           {tab === 'upgrades' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {(['owner', 'cafe'] as const).map((cat) => (
-                <div key={cat}>
-                  <div style={{ fontSize: 12, fontWeight: 800, color: cat === 'owner' ? '#fda4af' : '#7dd3fc', marginBottom: 8 }}>
-                    {cat === 'owner' ? '★ OWNER NIKITHA UPGRADES' : '🌿 CAFE & EQUIPMENT UPGRADES'}
+              <div
+                className="panel-card"
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  borderColor: '#ec4899',
+                  background: 'linear-gradient(135deg, rgba(236,72,153,0.16), rgba(15,23,42,0.95))',
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: 13.5, color: '#f9a8d4' }}>
+                    📣 Live Popularity &amp; Crowd Growth
+                  </div>
+                  <div style={{ fontSize: 11, color: '#cbd5e1' }}>
+                    Boost arrivals with Instagram Reels, Google Ads, Hoardings &amp; Vloggers · Upgrade each worker in <strong>Staff</strong> tab!
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 12, fontSize: 11.5 }}>
+                  <div>
+                    <div style={{ fontSize: 9.5, color: '#94a3b8' }}>ARRIVAL RATE</div>
+                    <strong style={{ color: '#f472b6', fontSize: 15 }}>
+                      {sim.getPopularityMultiplier().toFixed(2)}×
+                    </strong>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 9.5, color: '#94a3b8' }}>COOK SPEED</div>
+                    <strong style={{ color: '#fbbf24', fontSize: 15 }}>
+                      {sim.getKitchenSpeedMultiplier().toFixed(2)}×
+                    </strong>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 9.5, color: '#94a3b8' }}>RATING</div>
+                    <strong style={{ color: '#6ee7b7', fontSize: 15 }}>
+                      ★ {snap.reputation.toFixed(2)}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+
+              {(
+                [
+                  { id: 'popularity', title: '📣 POPULARITY, ADS & INSTAGRAM', color: '#f472b6', bar: '#ec4899', btn: 'btn-rose' },
+                  { id: 'cooking', title: '🔥 COOKING & BAR EQUIPMENT UPGRADES', color: '#fbbf24', bar: '#f59e0b', btn: 'btn-amber' },
+                  { id: 'owner', title: '★ OWNER NIKITHA UPGRADES', color: '#fda4af', bar: '#f43f5e', btn: 'btn-rose' },
+                  { id: 'cafe', title: '🌿 CAFE EXPANSION & AMBIENCE', color: '#7dd3fc', bar: '#38bdf8', btn: 'btn-sky' },
+                ] as const
+              ).map((sec) => (
+                <div key={sec.id}>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: sec.color, marginBottom: 8 }}>
+                    {sec.title}
                   </div>
                   <div className="staff-grid">
-                    {OWNER_UPGRADES.filter((u) => u.category === cat).map((u) => {
+                    {OWNER_UPGRADES.filter((u) => u.category === sec.id).map((u) => {
                       const lvl = snap.ownerUpgrades[u.id] ?? 0;
                       const maxed = lvl >= u.maxLevel;
                       const cost = getUpgradeCost(u, lvl);
@@ -1190,7 +1345,7 @@ export const LaptopPOS: React.FC<Props> = ({
                               style={{
                                 height: '100%',
                                 width: `${(lvl / u.maxLevel) * 100}%`,
-                                background: cat === 'owner' ? '#f43f5e' : '#38bdf8',
+                                background: sec.bar,
                               }}
                             />
                           </div>
@@ -1200,7 +1355,7 @@ export const LaptopPOS: React.FC<Props> = ({
                             </div>
                           ) : (
                             <button
-                              className={`btn-xs ${cat === 'owner' ? 'btn-rose' : 'btn-sky'}`}
+                              className={`btn-xs ${sec.btn}`}
                               style={{ padding: '9px' }}
                               onClick={() => {
                                 const res = sim.buyUpgrade(u.id);

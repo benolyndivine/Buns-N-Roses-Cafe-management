@@ -230,7 +230,7 @@ export interface StaffMember {
   targetX: number;
   targetY: number;
   walkCycle: number;
-  busyState: 'idle' | 'cooking' | 'carrying_tray' | 'serving' | 'billing' | 'cleaning' | 'carrying_waste' | 'patrolling';
+  busyState: 'idle' | 'cooking' | 'carrying_tray' | 'serving' | 'billing' | 'cleaning' | 'carrying_waste' | 'patrolling' | 'parking';
   activeOrderId: string | null;
   activeTableId: string | null;
   carryingTray: TrayItem | null;
@@ -242,7 +242,7 @@ export interface StaffMember {
 export interface OwnerUpgradeDef {
   id: string;
   name: string;
-  category: 'owner' | 'cafe';
+  category: 'owner' | 'cooking' | 'popularity' | 'cafe';
   description: string;
   maxLevel: number;
   baseCost: number;
@@ -312,6 +312,20 @@ export interface FloatingText {
   size?: number;
 }
 
+export interface ParkedCar {
+  id: string;
+  customerId: string;
+  color: string;
+  slotIndex: number; // 0..5 (3 left, 3 right outer parking bays!)
+  x: number; // world 2D coords (negative y = outside north of entrance!)
+  y: number;
+  targetX: number;
+  targetY: number;
+  angle: number;
+  state: 'arriving' | 'waiting_valet' | 'parking' | 'parked' | 'leaving';
+  valetAssigned: boolean;
+}
+
 export interface MissionGuide {
   title: string;
   icon: 'order' | 'serve' | 'clean' | 'trash' | 'cook' | 'bill' | 'idle';
@@ -355,6 +369,21 @@ export interface LevelUpSnapshot {
   title: string;
   cashBonus: number;
   perkUnlocked: string;
+  ratingBonus?: number;
+  freeGift?: string;
+}
+
+export interface TaskSnapshot {
+  id: string;
+  title: string;
+  description: string;
+  kind: 'daily' | 'milestone';
+  progress: number;
+  target: number;
+  rewardCash: number;
+  rewardXP: number;
+  claimed: boolean;
+  ready: boolean;
 }
 
 export interface GameSnapshot {
@@ -376,7 +405,7 @@ export interface GameSnapshot {
   todayStats: DailyRecord;
   history: DailyRecord[];
   ownerUpgrades: Record<string, number>;
-  staff: { def: StaffDef; hired: boolean; busyState: string }[];
+  staff: { def: StaffDef; hired: boolean; busyState: string; level: number }[];
   activeOrderCount: number;
   waitingCounterCustomers: Customer[];
   pendingPayCustomers: Customer[];
@@ -399,6 +428,8 @@ export interface GameSnapshot {
   dayEndedSummary: DailyRecord | null;
   totalOrdersLifetime: number;
   totalRevenueLifetime: number;
+  tasks: TaskSnapshot[];
+  claimableTaskCount: number;
 }
 
 export type LaptopTab = 'orders' | 'pending' | 'analytics' | 'staff' | 'upgrades';
