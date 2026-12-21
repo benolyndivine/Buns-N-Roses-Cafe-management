@@ -14,6 +14,8 @@ import { PrintSlipModal } from './components/PrintSlipModal';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
 import { VirtualJoystick } from './components/VirtualJoystick';
+import { subscribeAuth } from './firebase/firebaseService';
+import { checkPlayGamesSignIn, isPlayGamesAvailable } from './game/playGamesService';
 import { CafeRenderer3D } from './game/renderer3d';
 import { gameSim } from './game/simulation';
 import { loadSave } from './game/storage';
@@ -34,10 +36,10 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [savedPreview] = useState(() => loadSave());
 
-  // Always save exact last time, month & date when app closes/backgrounds on Android or web!
+  // Always save exact last time, month, date & live customers immediately when closing/backgrounding!
   useEffect(() => {
     const saveNow = () => {
-      if (gameSim.started) gameSim.saveGame();
+      if (gameSim.started) gameSim.saveGame(true);
     };
     const onVis = () => {
       if (document.visibilityState === 'hidden') saveNow();
@@ -45,7 +47,25 @@ export function App() {
     window.addEventListener('beforeunload', saveNow);
     window.addEventListener('pagehide', saveNow);
     document.addEventListener('visibilitychange', onVis);
+
+    // Automatically load latest database save when logged in (Firebase Google + Android Play Games)!
+    const unsubAuth = subscribeAuth((u) => {
+      if (u) {
+        gameSim.syncWithCloudOnLogin(u.uid).catch(() => {});
+      } else {
+        gameSim.clearCloudSyncSession();
+      }
+    });
+    if (isPlayGamesAvailable()) {
+      checkPlayGamesSignIn()
+        .then((pg) => {
+          if (pg) gameSim.syncWithPlayGamesOnLogin().catch(() => {});
+        })
+        .catch(() => {});
+    }
+
     return () => {
+      unsubAuth();
       window.removeEventListener('beforeunload', saveNow);
       window.removeEventListener('pagehide', saveNow);
       document.removeEventListener('visibilitychange', onVis);
@@ -180,8 +200,8 @@ export function App() {
           savedPreview={savedPreview}
           onFinished={() => {
             setLoading(false);
-            if (savedPreview) {
-              // Automatically resume from the exact last saved Month, Day & Time!
+            if (!gameSim.started && loadSave()) {
+              // Automatically resume from the exact last saved Month, Day & Time (or newly auto-loaded cloud save)!
               gameSim.continueGame();
             }
           }}

@@ -78,12 +78,17 @@ export const SettingsModal: React.FC<Props> = ({
     setPgBusy(true);
     setPgMsg(null);
     const res = await signInPlayGames();
-    setPgBusy(false);
     if (res.ok && res.user) {
       setPgUser(res.user);
+      const syncRes = await sim.syncWithPlayGamesOnLogin(true);
+      setPgBusy(false);
       sound.upiSuccess();
-      setPgMsg({ text: `Signed in to Play Games as ${res.user.playerName}!`, tone: 'ok' });
+      setPgMsg({
+        text: syncRes.message || `Signed in to Play Games as ${res.user.playerName}!`,
+        tone: syncRes.ok ? 'ok' : 'err',
+      });
     } else {
+      setPgBusy(false);
       sound.error();
       setPgMsg({ text: res.error ?? 'Play Games sign-in failed.', tone: 'err' });
     }
@@ -159,12 +164,17 @@ export const SettingsModal: React.FC<Props> = ({
     setBusy(true);
     setCloudMsg(null);
     const res = await signInWithGoogle();
-    setBusy(false);
     if (res.ok && res.user) {
       setUser(res.user);
+      const syncRes = await sim.syncWithCloudOnLogin(res.user.uid, true);
+      setBusy(false);
       sound.upiSuccess();
-      setCloudMsg({ text: `Signed in as ${res.user.displayName}!`, tone: 'ok' });
+      setCloudMsg({
+        text: syncRes.message || `Signed in as ${res.user.displayName}!`,
+        tone: syncRes.ok ? 'ok' : 'err',
+      });
     } else {
+      setBusy(false);
       sound.error();
       setCloudMsg({ text: res.error ?? 'Sign-in failed.', tone: 'err' });
     }
@@ -426,8 +436,13 @@ export const SettingsModal: React.FC<Props> = ({
                   </div>
                 )}
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 800, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {user.displayName}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <div style={{ fontWeight: 800, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {user.displayName}
+                    </div>
+                    <span style={{ fontSize: 9.5, fontWeight: 800, color: '#6ee7b7', background: 'rgba(16,185,129,0.18)', border: '1px solid rgba(52,211,153,0.4)', borderRadius: 99, padding: '1px 6px', whiteSpace: 'nowrap' }}>
+                      Auto-Sync ON
+                    </span>
                   </div>
                   <div style={{ fontSize: 10.5, color: '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {user.email}

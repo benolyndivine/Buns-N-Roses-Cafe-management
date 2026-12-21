@@ -25,8 +25,8 @@ import { isItemAvailableAt, isPizzaHour, MENU_ITEMS, MENU_MAP } from './menuData
 import { sound } from './sound';
 import { getStaffUpgradeCost, getUpgradeCost, MAX_STAFF_LEVEL, OWNER_UPGRADES, STAFF_ROSTER } from './staffData';
 import { clearSave, loadSave, SaveData, writeSave } from './storage';
-import { getCurrentUser, saveGameToCloud } from '../firebase/firebaseService';
-import { checkPlayGamesSignIn, isPlayGamesAvailable, saveToPlayGames } from './playGamesService';
+import { getCurrentUser, loadGameFromCloud, saveGameToCloud } from '../firebase/firebaseService';
+import { checkPlayGamesSignIn, isPlayGamesAvailable, loadFromPlayGames, saveToPlayGames } from './playGamesService';
 import {
   Customer,
   DailyRecord,
@@ -239,6 +239,9 @@ export class CafeSimulation {
   private archanaTimer = 0;
   private autoSaveTimer = 12;
   private localSaveTimer = 4;
+  private cloudDebounceTimer: number | null = null;
+  private lastAutoSyncedUid: string | null = null;
+  private playGamesAutoSynced = false;
   private listeners: Set<() => void> = new Set();
   private snapshotTimer = 0;
   private customerNav = new Map<
@@ -561,22 +564,123 @@ export class CafeSimulation {
     this.emit();
   }
 
-  public saveGame(): void {
-    const payload = this.getSavePayload();
-    writeSave(payload);
-    this.hasSavedGame = true;
-    // Automatically back up to Firebase Firestore whenever a Google user is signed in!
+  public clearCloudSyncSession(): void {
+    this.lastAutoSyncedUid = null;
+  }
+
+  private shouldPreferCloudSave(cloud: SaveData, local: SaveData | null): boolean {
+    if (!local) return true;
+    const cloudLevel = cloud.level ?? 1;
+    const localLevel = local.level ?? 1;
+    if (cloudLevel !== localLevel) return cloudLevel > localLevel;
+    const cloudDay = cloud.globalDay ?? 1;
+    const localDay = local.globalDay ?? 1;
+    if (cloudDay !== localDay) return cloudDay > localDay;
+    const cloudOrders = cloud.totalOrdersLifetime ?? 0;
+    const localOrders = local.totalOrdersLifetime ?? 0;
+    if (cloudOrders !== localOrders) return cloudOrders > localOrders;
+    const cloudTs = cloud.savedAtIso ? Date.parse(cloud.savedAtIso) : 0;
+    const localTs = local.savedAtIso ? Date.parse(local.savedAtIso) : 0;
+    return cloudTs > localTs;
+  }
+
+  public async syncWithCloudOnLogin(
+    uid: string,
+    force = false
+  ): Promise<{ ok: boolean; action?: 'loaded' | 'uploaded'; message: string }> {
+    if (!force && this.lastAutoSyncedUid === uid) {
+      return { ok: true, message: 'Cloud already synced.' };
+    }
+    this.lastAutoSyncedUid = uid;
+
+    const local = this.started ? this.getSavePayload() : loadSave();
+    const res = await loadGameFromCloud(uid);
+
+    if (res.ok && res.data && this.shouldPreferCloudSave(res.data, local)) {
+      writeSave(res.data);
+      this.hasSavedGame = true;
+      this.applySaveData(res.data);
+      sound.upgrade();
+      const msg = `☁ Auto-loaded Lv ${res.data.level ?? 1} · ₹${Math.round(res.data.money).toLocaleString('en-IN')} from Cloud!`;
+      this.showToast(msg, 'sky');
+      return { ok: true, action: 'loaded', message: msg };
+    }
+
+    // No cloud save yet OR local progress is newer — automatically store it in Firestore!
+    const payload = this.started ? this.getSavePayload() : local;
+    if (!payload) {
+      return { ok: true, message: 'Signed in! Auto-save is active.' };
+    }
+    const up = await saveGameToCloud(uid, payload);
+    if (up.ok) {
+      const msg = '☁ Progress automatically backed up to Cloud!';
+      this.showToast(msg, 'emerald');
+      return { ok: true, action: 'uploaded', message: msg };
+    }
+    return { ok: false, message: up.error ?? 'Cloud sync failed.' };
+  }
+
+  public async syncWithPlayGamesOnLogin(
+    force = false
+  ): Promise<{ ok: boolean; action?: 'loaded' | 'uploaded'; message: string }> {
+    if (!isPlayGamesAvailable()) return { ok: false, message: 'Play Games only on Android APK.' };
+    if (!force && this.playGamesAutoSynced) return { ok: true, message: 'Play Games already synced.' };
+    this.playGamesAutoSynced = true;
+
+    const local = this.started ? this.getSavePayload() : loadSave();
+    const res = await loadFromPlayGames();
+    if (res.ok && res.data && this.shouldPreferCloudSave(res.data, local)) {
+      writeSave(res.data);
+      this.hasSavedGame = true;
+      this.applySaveData(res.data);
+      sound.upgrade();
+      const msg = `🎮 Auto-loaded Lv ${res.data.level ?? 1} · ₹${Math.round(res.data.money).toLocaleString('en-IN')} from Play Games!`;
+      this.showToast(msg, 'sky');
+      return { ok: true, action: 'loaded', message: msg };
+    }
+
+    const payload = this.started ? this.getSavePayload() : local;
+    if (!payload) return { ok: true, message: 'Play Games auto-save active!' };
+    const up = await saveToPlayGames(payload);
+    if (up.ok) {
+      const msg = '🎮 Progress auto-saved to Play Games!';
+      this.showToast(msg, 'emerald');
+      return { ok: true, action: 'uploaded', message: msg };
+    }
+    return { ok: false, message: up.error ?? 'Play Games sync failed.' };
+  }
+
+  private pushToCloudTargets(payload: SaveData): void {
     const user = getCurrentUser();
     if (user) {
       saveGameToCloud(user.uid, payload).catch(() => {});
     }
-    // Automatically back up to Google Play Games Saved Games on Android if signed in!
     if (isPlayGamesAvailable()) {
       checkPlayGamesSignIn()
         .then((pg) => {
           if (pg) saveToPlayGames(payload).catch(() => {});
         })
         .catch(() => {});
+    }
+  }
+
+  public saveGame(immediate = false): void {
+    const payload = this.getSavePayload();
+    writeSave(payload);
+    this.hasSavedGame = true;
+
+    // Immediately sync on critical lifecycle events (close/minimize/logout), or debounce rapid gameplay taps!
+    if (this.cloudDebounceTimer !== null) {
+      window.clearTimeout(this.cloudDebounceTimer);
+      this.cloudDebounceTimer = null;
+    }
+    if (immediate) {
+      this.pushToCloudTargets(payload);
+    } else {
+      this.cloudDebounceTimer = window.setTimeout(() => {
+        this.cloudDebounceTimer = null;
+        this.pushToCloudTargets(this.getSavePayload());
+      }, 1500);
     }
   }
 
@@ -2194,12 +2298,17 @@ export class CafeSimulation {
       if (s.def.role === 'cafe_master') {
         s.floor = 'upstairs';
         const cookingMocktail = this.orders.some(
-          (o) => o.status === 'cooking' && o.items.some((it) => it.category === 'Mocktail')
+          (o) =>
+            o.status === 'cooking' &&
+            o.items.some((it) => (it.category ?? MENU_MAP[it.menuId]?.category) === 'Mocktail')
         );
         const cookingCoffee = this.orders.some(
           (o) =>
             o.status === 'cooking' &&
-            o.items.some((it) => it.category === 'Coffee' || it.category === 'Teas & more')
+            o.items.some((it) => {
+              const cat = it.category ?? MENU_MAP[it.menuId]?.category;
+              return cat === 'Coffee' || cat === 'Teas & more' || (it.station === 'cafe' && cat !== 'Mocktail');
+            })
         );
 
         let targetX = 892;
@@ -2238,12 +2347,17 @@ export class CafeSimulation {
         const matchOrder = this.orders.some((o) => {
           if (o.status !== 'cooking') return false;
           if (s.def.role === 'bakery_chef') {
-            return o.items.some((it) => it.station === 'bakery' || it.category === 'Sweet Endings');
+            return o.items.some((it) => (it.station ?? MENU_MAP[it.menuId]?.station) === 'bakery' || (it.category ?? MENU_MAP[it.menuId]?.category) === 'Sweet Endings');
           }
           if (s.def.role === 'pizza_master') {
-            return o.items.some((it) => it.station === 'pizza' || it.category === 'Pizza');
+            return o.items.some((it) => (it.station ?? MENU_MAP[it.menuId]?.station) === 'pizza' || (it.category ?? MENU_MAP[it.menuId]?.category) === 'Pizza');
           }
-          return true;
+          // Master Chef Dinesh & Assistant Chefs cook Kitchen food ONLY (never Coffee, Teas & more, or Mocktails!)
+          return o.items.some((it) => {
+            const st = it.station ?? MENU_MAP[it.menuId]?.station;
+            const cat = it.category ?? MENU_MAP[it.menuId]?.category;
+            return st === 'kitchen' || (st !== 'cafe' && st !== 'bakery' && st !== 'pizza' && cat !== 'Coffee' && cat !== 'Teas & more' && cat !== 'Mocktail' && cat !== 'Sweet Endings' && cat !== 'Pizza');
+          });
         });
         s.busyState = matchOrder ? 'cooking' : 'idle';
         // Gentle micro-shift so chefs NEVER collide or overlap each other in the spacious Kitchen!

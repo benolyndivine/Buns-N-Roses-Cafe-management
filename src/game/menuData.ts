@@ -1018,7 +1018,7 @@ export const MENU_ITEMS: MenuItem[] = [
     diet: 'veg',
     description: 'Iced chocolate crowned with chocolate cake.',
     prepSeconds: 6,
-    station: 'bakery',
+    station: 'cafe',
   },
 
   // COFFEE
